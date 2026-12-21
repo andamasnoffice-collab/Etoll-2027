@@ -67,14 +67,14 @@ export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewP
     setLoading(true);
     try {
       const [statusRes, eventsRes, registered] = await Promise.all([
-        fetch('/api/telegram/status'),
-        fetch('/api/telegram/events'),
+        fetch('/api/telegram/status').catch(() => null),
+        fetch('/api/telegram/events').catch(() => null),
         checkBotWorkerRegistered(),
       ]);
-      if (statusRes.ok) {
+      if (statusRes?.ok && statusRes.headers.get('content-type')?.includes('application/json')) {
         setStatus((await statusRes.json()) as TelegramStatus);
       }
-      if (eventsRes.ok) {
+      if (eventsRes?.ok && eventsRes.headers.get('content-type')?.includes('application/json')) {
         const json = (await eventsRes.json()) as { events?: ServerTelegramEvent[] };
         setEvents(json.events || []);
       }
@@ -112,7 +112,7 @@ export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewP
 
   const handleCopyWorkerSource = async () => {
     try {
-      const res = await fetch('/rekaptoll-firestore-worker.js');
+      const res = await fetch('./rekaptoll-firestore-worker.js');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const code = await res.text();
       await navigator.clipboard.writeText(code);
@@ -179,7 +179,7 @@ export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewP
               <span>Salin Kode</span>
             </button>
             <a
-              href="/rekaptoll-firestore-worker.js"
+              href="./rekaptoll-firestore-worker.js"
               download="rekaptoll-firestore-worker.js"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold transition-colors"
             >
