@@ -1,0 +1,450 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMonthKey(key) {
+      return key is string && key.size() == 7 && key.matches('^\\d{4}-\\d{2}$');
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidOptionalHttpsUrl(val) {
+      return val is string && val.size() <= 600 && (val == '' || val.matches('^https://.*'));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'andamasnoffice@gmail.com';
+    }
+
+    function isBotWorker() {
+      return isSignedIn()
+        && request.auth.uid == 'rekaptoll-telegram-worker'
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || isBotWorker();
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+        && data.keys().hasOnly(['email', 'label', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('label' in data) || (data.label is string && data.label.size() <= 120))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMonthlySummary(data, monthId) {
+      return data.keys().hasAll([
+          'monthKey', 'openingBalance', 'depositTotal', 'spendingTotal',
+          'closingBalance', 'transactionCount', 'activeDriverCount',
+          'bankTotals', 'dailyTotals', 'driverSummaries', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'monthKey', 'openingBalance', 'depositTotal', 'spendingTotal',
+          'closingBalance', 'transactionCount', 'activeDriverCount',
+          'bankTotals', 'dailyTotals', 'driverSummaries', 'updatedAt'
+        ])
+        && data.monthKey == monthId
+        && isValidMonthKey(data.monthKey)
+        && data.openingBalance is number
+        && data.depositTotal is number
+        && data.spendingTotal is number
+        && data.closingBalance is number
+        && data.transactionCount is number && data.transactionCount >= 0
+        && data.activeDriverCount is number && data.activeDriverCount >= 0
+        && data.bankTotals is map && data.bankTotals.size() <= 20
+        && data.dailyTotals is map && data.dailyTotals.size() <= 35
+        && data.driverSummaries is list && data.driverSummaries.size() <= 100
+        && (data.driverSummaries.size() == 0 || data.driverSummaries[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicTransaction(data) {
+      return data.keys().hasAll([
+          'monthKey', 'date', 'driverLabel', 'maskedCard',
+          'invoiceMasked', 'bank', 'amount', 'source', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'monthKey', 'date', 'driverLabel', 'maskedCard',
+          'invoiceMasked', 'bank', 'amount', 'source', 'updatedAt'
+        ])
+        && isValidMonthKey(data.monthKey)
+        && isValidDateString(data.date)
+        && data.driverLabel is string && data.driverLabel.size() <= 120
+        && data.maskedCard is string && data.maskedCard.size() <= 32
+        && data.invoiceMasked is string && data.invoiceMasked.size() <= 64
+        && data.bank is string && data.bank.size() <= 40
+        && data.amount is number && data.amount >= 0
+        && data.source is string && data.source.size() <= 60
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'monthKey', 'date', 'etollNumber', 'maskedCard', 'merchant',
+          'amount', 'invoiceNumber', 'bank', 'source', 'gdriveUrl',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'monthKey', 'date', 'etollNumber', 'maskedCard', 'merchant',
+          'amount', 'invoiceNumber', 'bank', 'source', 'gdriveUrl',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidMonthKey(data.monthKey)
+        && isValidDateString(data.date)
+        && data.etollNumber is string && data.etollNumber.size() <= 24
+        && data.maskedCard is string && data.maskedCard.size() <= 32
+        && data.merchant is string && data.merchant.size() <= 150
+        && data.amount is number && data.amount >= 0
+        && data.invoiceNumber is string && data.invoiceNumber.size() <= 120
+        && data.bank is string && data.bank.size() <= 40
+        && data.source is string && data.source.size() <= 60
+        && isValidOptionalHttpsUrl(data.gdriveUrl)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCard(data) {
+      return data.keys().hasAll(['number', 'label', 'nopol', 'bank', 'nfcUid', 'updatedAt'])
+        && data.keys().hasOnly(['number', 'label', 'nopol', 'bank', 'nfcUid', 'updatedAt'])
+        && data.number is string && data.number.size() >= 16 && data.number.size() <= 24
+        && data.label is string && data.label.size() <= 120
+        && data.nopol is string && data.nopol.size() <= 32
+        && data.bank is string && data.bank.size() <= 40
+        && data.nfcUid is string && data.nfcUid.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMasterDriver(data) {
+      return data.keys().hasAll(['name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMasterVehicle(data) {
+      return data.keys().hasAll(['plate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['plate', 'createdAt', 'updatedAt'])
+        && data.plate is string && data.plate.size() >= 1 && data.plate.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDepositEntry(data) {
+      return data.keys().hasAll([
+          'monthKey', 'date', 'amount', 'proofUrl', 'proofName',
+          'isOpening', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'monthKey', 'date', 'amount', 'proofUrl', 'proofName',
+          'isOpening', 'note', 'createdAt', 'updatedAt'
+        ])
+        && isValidMonthKey(data.monthKey)
+        && isValidDateString(data.date)
+        && data.amount is number
+        && isValidOptionalHttpsUrl(data.proofUrl)
+        && data.proofName is string && data.proofName.size() <= 160
+        && data.isOpening is bool
+        && data.note is string && data.note.size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSpjProfile(data) {
+      return data.keys().hasAll([
+          'institutionName', 'companyName', 'unitOffice', 'ministry',
+          'division', 'city', 'ta', 'buktiNo', 'spbyNo', 'spbyDate', 'mak',
+          'applicantTitle', 'applicantName', 'applicantNip',
+          'kasubditTitle', 'kasubditName', 'kasubditNip',
+          'ppkTitle', 'ppkName', 'ppkNip',
+          'bppTitle', 'bppName', 'bppNip',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'institutionName', 'companyName', 'unitOffice', 'ministry',
+          'division', 'city', 'ta', 'buktiNo', 'spbyNo', 'spbyDate', 'mak',
+          'applicantTitle', 'applicantName', 'applicantNip',
+          'kasubditTitle', 'kasubditName', 'kasubditNip',
+          'ppkTitle', 'ppkName', 'ppkNip',
+          'bppTitle', 'bppName', 'bppNip',
+          'updatedAt'
+        ])
+        && data.institutionName is string && data.institutionName.size() <= 160
+        && data.companyName is string && data.companyName.size() <= 160
+        && data.unitOffice is string && data.unitOffice.size() <= 160
+        && data.ministry is string && data.ministry.size() <= 200
+        && data.division is string && data.division.size() <= 160
+        && data.city is string && data.city.size() <= 80
+        && data.ta is string && data.ta.size() <= 16
+        && data.buktiNo is string && data.buktiNo.size() <= 80
+        && data.spbyNo is string && data.spbyNo.size() <= 80
+        && data.spbyDate is string && data.spbyDate.size() <= 80
+        && data.mak is string && data.mak.size() <= 100
+        && data.applicantTitle is string && data.applicantTitle.size() <= 120
+        && data.applicantName is string && data.applicantName.size() <= 140
+        && data.applicantNip is string && data.applicantNip.size() <= 40
+        && data.kasubditTitle is string && data.kasubditTitle.size() <= 120
+        && data.kasubditName is string && data.kasubditName.size() <= 140
+        && data.kasubditNip is string && data.kasubditNip.size() <= 40
+        && data.ppkTitle is string && data.ppkTitle.size() <= 120
+        && data.ppkName is string && data.ppkName.size() <= 140
+        && data.ppkNip is string && data.ppkNip.size() <= 40
+        && data.bppTitle is string && data.bppTitle.size() <= 120
+        && data.bppName is string && data.bppName.size() <= 140
+        && data.bppNip is string && data.bppNip.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTelegramEvent(data) {
+      return data.keys().hasAll(['eventType', 'summary', 'status', 'createdAt'])
+        && data.keys().hasOnly(['eventType', 'summary', 'status', 'createdAt'])
+        && data.eventType is string && data.eventType.size() <= 60
+        && data.summary is string && data.summary.size() <= 300
+        && data.status in ['sent', 'received', 'error', 'info']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBotSession(data) {
+      return data.keys().hasAll([
+          'chatId', 'awaitingKasbon', 'awaitingAction', 'isSaving',
+          'etollNumber', 'merchant', 'amount', 'invoiceNumber',
+          'date', 'fileId', 'messageId', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'chatId', 'awaitingKasbon', 'awaitingAction', 'isSaving',
+          'etollNumber', 'merchant', 'amount', 'invoiceNumber',
+          'date', 'fileId', 'messageId', 'updatedAt'
+        ])
+        && data.chatId is string && data.chatId.size() >= 1 && data.chatId.size() <= 40
+        && data.awaitingKasbon is bool
+        && data.awaitingAction is string && data.awaitingAction.size() <= 32
+        && data.isSaving is bool
+        && data.etollNumber is string && data.etollNumber.size() <= 24
+        && data.merchant is string && data.merchant.size() <= 150
+        && data.amount is number && data.amount >= 0
+        && data.invoiceNumber is string && data.invoiceNumber.size() <= 120
+        && data.date is string && data.date.size() <= 10
+        && data.fileId is string && data.fileId.size() <= 256
+        && data.messageId is number
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoiceIndex(data) {
+      return data.keys().hasAll(['monthKey', 'invoiceHash', 'transactionId', 'createdAt'])
+        && data.keys().hasOnly(['monthKey', 'invoiceHash', 'transactionId', 'createdAt'])
+        && isValidMonthKey(data.monthKey)
+        && data.invoiceHash is string && data.invoiceHash.size() == 64 && data.invoiceHash.matches('^[a-f0-9]{64}$')
+        && data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    // ---------- Connectivity Check ----------
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ---------- Admin Registry ----------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isValidAdminUser(incoming()) && isBootstrappedAdmin()
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(uid) && isValidAdminUser(incoming()) && isBootstrappedAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'label']);
+      allow delete: if isValidId(uid) && isBootstrappedAdmin();
+    }
+
+    // ---------- Public Sanitized Read-Only Collections (Guest Mode Safe) ----------
+    match /monthlySummaries/{monthKey} {
+      allow get: if isValidMonthKey(monthKey);
+      allow list: if request.query.limit <= 36
+        && resource.data.monthKey >= '2000-01'
+        && resource.data.monthKey <= '2099-12';
+      allow create: if isValidMonthKey(monthKey) && isValidMonthlySummary(incoming(), monthKey) && isAdmin()
+        && incoming().updatedAt == request.time;
+      allow update: if isValidMonthKey(monthKey) && isValidMonthlySummary(incoming(), monthKey) && isAdmin()
+        && incoming().monthKey == existing().monthKey
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'openingBalance', 'depositTotal', 'spendingTotal', 'closingBalance',
+          'transactionCount', 'activeDriverCount', 'bankTotals', 'dailyTotals',
+          'driverSummaries', 'updatedAt'
+        ]);
+      allow delete: if isValidMonthKey(monthKey) && isAdmin();
+    }
+
+    match /publicTransactions/{txId} {
+      allow get: if isValidId(txId);
+      allow list: if request.query.limit <= 300
+        && resource.data.monthKey >= '2000-01'
+        && resource.data.monthKey <= '2099-12';
+      allow create: if isValidId(txId) && isValidPublicTransaction(incoming()) && isAdmin()
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(txId) && isValidPublicTransaction(incoming()) && isAdmin()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'monthKey', 'date', 'driverLabel', 'maskedCard',
+          'invoiceMasked', 'bank', 'amount', 'source', 'updatedAt'
+        ]);
+      allow delete: if isValidId(txId) && isAdmin();
+    }
+
+    // ---------- Private Admin-Only Collections ----------
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(txId) && isValidTransaction(incoming()) && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(txId) && isValidTransaction(incoming()) && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'monthKey', 'date', 'etollNumber', 'maskedCard', 'merchant',
+          'amount', 'invoiceNumber', 'bank', 'source', 'gdriveUrl', 'updatedAt'
+        ]);
+      allow delete: if isValidId(txId) && isAdmin();
+    }
+
+    match /cards/{cardId} {
+      allow get: if isValidId(cardId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(cardId) && isValidCard(incoming()) && isAdmin()
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(cardId) && isValidCard(incoming()) && isAdmin()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'number', 'label', 'nopol', 'bank', 'nfcUid', 'updatedAt'
+        ]);
+      allow delete: if isValidId(cardId) && isAdmin();
+    }
+
+    match /masterDrivers/{driverId} {
+      allow get: if isValidId(driverId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(driverId) && isValidMasterDriver(incoming()) && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(driverId) && isValidMasterDriver(incoming()) && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']);
+      allow delete: if isValidId(driverId) && isAdmin();
+    }
+
+    match /masterVehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(vehicleId) && isValidMasterVehicle(incoming()) && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(vehicleId) && isValidMasterVehicle(incoming()) && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['plate', 'updatedAt']);
+      allow delete: if isValidId(vehicleId) && isAdmin();
+    }
+
+    match /depositHistory/{depositId} {
+      allow get: if isValidId(depositId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(depositId) && isValidDepositEntry(incoming()) && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(depositId) && isValidDepositEntry(incoming()) && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'monthKey', 'date', 'amount', 'proofUrl', 'proofName',
+          'isOpening', 'note', 'updatedAt'
+        ]);
+      allow delete: if isValidId(depositId) && isAdmin();
+    }
+
+    match /spjProfiles/{profileId} {
+      allow get: if isValidId(profileId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(profileId) && isValidSpjProfile(incoming()) && isAdmin()
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(profileId) && isValidSpjProfile(incoming()) && isAdmin()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'institutionName', 'companyName', 'unitOffice', 'ministry',
+          'division', 'city', 'ta', 'buktiNo', 'spbyNo', 'spbyDate', 'mak',
+          'applicantTitle', 'applicantName', 'applicantNip',
+          'kasubditTitle', 'kasubditName', 'kasubditNip',
+          'ppkTitle', 'ppkName', 'ppkNip',
+          'bppTitle', 'bppName', 'bppNip',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(profileId) && isAdmin();
+    }
+
+    match /telegramEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(eventId) && isValidTelegramEvent(incoming()) && isAdmin()
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+
+    match /botSessions/{chatId} {
+      allow get: if isValidId(chatId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(chatId) && isValidBotSession(incoming()) && isAdmin()
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(chatId) && isValidBotSession(incoming()) && isAdmin()
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'chatId', 'awaitingKasbon', 'awaitingAction', 'isSaving',
+          'etollNumber', 'merchant', 'amount', 'invoiceNumber',
+          'date', 'fileId', 'messageId', 'updatedAt'
+        ]);
+      allow delete: if isValidId(chatId) && isAdmin();
+    }
+
+    match /invoiceIndex/{indexId} {
+      allow get: if isValidId(indexId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(indexId) && isValidInvoiceIndex(incoming()) && isAdmin()
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(indexId) && isAdmin();
+    }
+  }
+}

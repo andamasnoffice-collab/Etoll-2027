@@ -1,0 +1,300 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registered administrator UID authorized for full RekapToll management.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200, "description": "Verified administrator email address." },
+        "label": { "type": "string", "maxLength": 120, "description": "Display label for the admin account." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "MonthlySummary": {
+      "title": "MonthlySummary",
+      "description": "Sanitized monthly financial aggregate safe for public guest dashboard display.",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7, "description": "Period key YYYY-MM." },
+        "openingBalance": { "type": "number", "description": "Opening balance carried over from previous month." },
+        "depositTotal": { "type": "number", "description": "Total deposits recorded during this month." },
+        "spendingTotal": { "type": "number", "description": "Total e-Toll spending recorded during this month." },
+        "closingBalance": { "type": "number", "description": "Ending balance (opening + deposits - spending)." },
+        "transactionCount": { "type": "number", "description": "Count of transactions in this month." },
+        "activeDriverCount": { "type": "number", "description": "Count of active drivers/cards in this month." },
+        "bankTotals": { "type": "object", "description": "Map of bank issuer totals and counts." },
+        "dailyTotals": { "type": "object", "description": "Map of daily totals and counts keyed by YYYY-MM-DD." },
+        "driverSummaries": { "type": "array", "description": "Bounded list (max 100) of masked driver spending totals." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": [
+        "monthKey",
+        "openingBalance",
+        "depositTotal",
+        "spendingTotal",
+        "closingBalance",
+        "transactionCount",
+        "activeDriverCount",
+        "bankTotals",
+        "dailyTotals",
+        "driverSummaries",
+        "updatedAt"
+      ]
+    },
+    "PublicTransaction": {
+      "title": "PublicTransaction",
+      "description": "Sanitized read-only transaction row safe for Guest Mode (no full card number, no receipt link, no NIP).",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "driverLabel": { "type": "string", "maxLength": 120 },
+        "maskedCard": { "type": "string", "maxLength": 32 },
+        "invoiceMasked": { "type": "string", "maxLength": 64 },
+        "bank": { "type": "string", "maxLength": 40 },
+        "amount": { "type": "number" },
+        "source": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "date", "driverLabel", "maskedCard", "invoiceMasked", "bank", "amount", "source", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Full private e-Toll transaction record restricted to Admin role.",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "etollNumber": { "type": "string", "maxLength": 24 },
+        "maskedCard": { "type": "string", "maxLength": 32 },
+        "merchant": { "type": "string", "maxLength": 150 },
+        "amount": { "type": "number" },
+        "invoiceNumber": { "type": "string", "maxLength": 120 },
+        "bank": { "type": "string", "maxLength": 40 },
+        "source": { "type": "string", "maxLength": 60 },
+        "gdriveUrl": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "date", "etollNumber", "maskedCard", "merchant", "amount", "invoiceNumber", "bank", "source", "gdriveUrl", "createdAt", "updatedAt"]
+    },
+    "Card": {
+      "title": "Card",
+      "description": "Master e-Toll card record with driver and vehicle pairing (Admin only).",
+      "type": "object",
+      "properties": {
+        "number": { "type": "string", "maxLength": 24 },
+        "label": { "type": "string", "maxLength": 120 },
+        "nopol": { "type": "string", "maxLength": 32 },
+        "bank": { "type": "string", "maxLength": 40 },
+        "nfcUid": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["number", "label", "nopol", "bank", "nfcUid", "updatedAt"]
+    },
+    "MasterDriver": {
+      "title": "MasterDriver",
+      "description": "Master driver registry (Admin only).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "createdAt", "updatedAt"]
+    },
+    "MasterVehicle": {
+      "title": "MasterVehicle",
+      "description": "Master vehicle plate registry (Admin only).",
+      "type": "object",
+      "properties": {
+        "plate": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["plate", "createdAt", "updatedAt"]
+    },
+    "DepositEntry": {
+      "title": "DepositEntry",
+      "description": "Monthly cash advance / deposit history entry (Admin only).",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "amount": { "type": "number" },
+        "proofUrl": { "type": "string", "maxLength": 600 },
+        "proofName": { "type": "string", "maxLength": 160 },
+        "isOpening": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "date", "amount", "proofUrl", "proofName", "isOpening", "note", "createdAt", "updatedAt"]
+    },
+    "SpjProfile": {
+      "title": "SpjProfile",
+      "description": "Official UNS SPJ signatory profile and administrative document numbering (Admin only).",
+      "type": "object",
+      "properties": {
+        "institutionName": { "type": "string", "maxLength": 160 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "unitOffice": { "type": "string", "maxLength": 160 },
+        "ministry": { "type": "string", "maxLength": 200 },
+        "division": { "type": "string", "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 80 },
+        "ta": { "type": "string", "maxLength": 16 },
+        "buktiNo": { "type": "string", "maxLength": 80 },
+        "spbyNo": { "type": "string", "maxLength": 80 },
+        "spbyDate": { "type": "string", "maxLength": 80 },
+        "mak": { "type": "string", "maxLength": 100 },
+        "applicantTitle": { "type": "string", "maxLength": 120 },
+        "applicantName": { "type": "string", "maxLength": 140 },
+        "applicantNip": { "type": "string", "maxLength": 40 },
+        "kasubditTitle": { "type": "string", "maxLength": 120 },
+        "kasubditName": { "type": "string", "maxLength": 140 },
+        "kasubditNip": { "type": "string", "maxLength": 40 },
+        "ppkTitle": { "type": "string", "maxLength": 120 },
+        "ppkName": { "type": "string", "maxLength": 140 },
+        "ppkNip": { "type": "string", "maxLength": 40 },
+        "bppTitle": { "type": "string", "maxLength": 120 },
+        "bppName": { "type": "string", "maxLength": 140 },
+        "bppNip": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "institutionName",
+        "companyName",
+        "unitOffice",
+        "ministry",
+        "division",
+        "city",
+        "ta",
+        "buktiNo",
+        "spbyNo",
+        "spbyDate",
+        "mak",
+        "applicantTitle",
+        "applicantName",
+        "applicantNip",
+        "kasubditTitle",
+        "kasubditName",
+        "kasubditNip",
+        "ppkTitle",
+        "ppkName",
+        "ppkNip",
+        "bppTitle",
+        "bppName",
+        "bppNip",
+        "updatedAt"
+      ]
+    },
+    "TelegramEvent": {
+      "title": "TelegramEvent",
+      "description": "Audit log of Telegram bot notifications and sync actions (Admin only; never contains secrets).",
+      "type": "object",
+      "properties": {
+        "eventType": { "type": "string", "maxLength": 60 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["sent", "received", "error", "info"], "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventType", "summary", "status", "createdAt"]
+    },
+    "BotSession": {
+      "title": "BotSession",
+      "description": "Temporary confirmation/edit state for the Telegram Bot Worker keyed by chatId (Admin/Worker only).",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "maxLength": 40 },
+        "awaitingKasbon": { "type": "boolean" },
+        "awaitingAction": { "type": "string", "maxLength": 32 },
+        "isSaving": { "type": "boolean" },
+        "etollNumber": { "type": "string", "maxLength": 24 },
+        "merchant": { "type": "string", "maxLength": 150 },
+        "amount": { "type": "number" },
+        "invoiceNumber": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "maxLength": 10 },
+        "fileId": { "type": "string", "maxLength": 256 },
+        "messageId": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "chatId",
+        "awaitingKasbon",
+        "awaitingAction",
+        "isSaving",
+        "etollNumber",
+        "merchant",
+        "amount",
+        "invoiceNumber",
+        "date",
+        "fileId",
+        "messageId",
+        "updatedAt"
+      ]
+    },
+    "InvoiceIndex": {
+      "title": "InvoiceIndex",
+      "description": "Immutable monthly SHA-256 invoice reservation lock preventing duplicate Telegram submissions (Admin/Worker only).",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "invoiceHash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64 },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["monthKey", "invoiceHash", "transactionId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin UID documents (including optional rekaptoll-telegram-worker UID registered by bootstrapped admin)."
+    },
+    "/monthlySummaries/{monthKey}": {
+      "schema": { "$ref": "#/entities/MonthlySummary" },
+      "description": "Public read-only monthly aggregate KPIs and charts for Guest Mode and Admin Dashboard."
+    },
+    "/publicTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/PublicTransaction" },
+      "description": "Public read-only sanitized transactions for Guest Mode (masked card & invoice, no receipt link)."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Private full transactions including Google Drive receipt links (Admin/Worker only)."
+    },
+    "/cards/{cardId}": {
+      "schema": { "$ref": "#/entities/Card" },
+      "description": "Private master e-Toll cards (Admin/Worker only)."
+    },
+    "/masterDrivers/{driverId}": {
+      "schema": { "$ref": "#/entities/MasterDriver" },
+      "description": "Private master driver list (Admin only)."
+    },
+    "/masterVehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/MasterVehicle" },
+      "description": "Private master vehicle plate list (Admin only)."
+    },
+    "/depositHistory/{depositId}": {
+      "schema": { "$ref": "#/entities/DepositEntry" },
+      "description": "Private monthly deposit history records (Admin/Worker only)."
+    },
+    "/spjProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/SpjProfile" },
+      "description": "Private official UNS SPJ signatories and document configuration (Admin only)."
+    },
+    "/telegramEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/TelegramEvent" },
+      "description": "Private log of Telegram bot notifications and sync operations (Admin/Worker only)."
+    },
+    "/botSessions/{chatId}": {
+      "schema": { "$ref": "#/entities/BotSession" },
+      "description": "Temporary interactive Telegram bot state keyed by chatId (Admin/Worker only)."
+    },
+    "/invoiceIndex/{indexId}": {
+      "schema": { "$ref": "#/entities/InvoiceIndex" },
+      "description": "Immutable invoice duplicate-prevention lock keyed by month and SHA-256 hash (Admin/Worker only)."
+    }
+  }
+}

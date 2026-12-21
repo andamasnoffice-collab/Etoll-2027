@@ -1,0 +1,175 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(71, 85, 105, 0.65);
+}
+
+/* Official UNS SPJ Printable Document Styling (Legal Size Portrait) */
+.official-doc {
+  font-family: "Times New Roman", Times, Georgia, serif;
+  color: #000000;
+  background: #ffffff;
+  line-height: 1.35;
+  font-size: 10pt;
+}
+
+.official-doc table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.official-doc th,
+.official-doc td {
+  border: 1px solid #000000;
+  padding: 4px 6px;
+}
+
+.border-none-table td,
+.border-none-table th {
+  border: none !important;
+  padding: 2px 4px;
+}
+
+.legal-sheet {
+  width: 100%;
+  max-width: 216mm;
+  padding: 18mm 18mm;
+  box-sizing: border-box;
+  background: #ffffff;
+  color: #000000;
+  margin: 0 auto 24px auto;
+  border: 1px solid #e2e8f0;
+}
+
+.legal-sheet-narrow {
+  width: 100%;
+  max-width: 216mm;
+  padding: 8mm 10mm;
+  box-sizing: border-box;
+  background: #ffffff;
+  color: #000000;
+  margin: 0 auto 24px auto;
+  border: 1px solid #e2e8f0;
+}
+
+.receipt-hd-img {
+  image-rendering: -webkit-optimize-contrast;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+@media print {
+  @page {
+    size: 216mm 356mm portrait;
+    margin: 10mm 10mm;
+  }
+
+  .no-print,
+  header,
+  aside,
+  nav {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-modal-overlay {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+    inset: auto !important;
+    width: 100% !important;
+  }
+
+  .print-container {
+    position: static !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    border-radius: 0 !important;
+  }
+
+  .print-scroll-wrapper {
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .legal-sheet {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    padding: 10mm 10mm !important;
+    margin: 0 auto !important;
+    border: none !important;
+    max-width: 100% !important;
+  }
+
+  .legal-sheet-narrow {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    padding: 4mm 6mm !important;
+    margin: 0 auto !important;
+    border: none !important;
+    max-width: 100% !important;
+  }
+
+  .legal-sheet:last-child,
+  .legal-sheet-narrow:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+}

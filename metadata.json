@@ -1,0 +1,6 @@
+{
+  "name": "RekapToll UNS",
+  "description": "Dasbor modern rekapitulasi SPJ e-Toll & SPBy Kantor Pusat Universitas Sebelas Maret dengan Cloud Firestore aman, mode tamu tersamar, login admin, tema terang/gelap, dan integrasi bot Telegram.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
