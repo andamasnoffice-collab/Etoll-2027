@@ -1,0 +1,9 @@
+name = "etoll-2027-telegram"
+main = "worker/index.js"
+compatibility_date = "2026-12-28"
+workers_dev = true
+
+[vars]
+FIREBASE_PROJECT_ID = "intense-sign-hm2sj"
+FIRESTORE_DATABASE_ID = "ai-studio-a8786249-98d6-4637-9e8e-8007a90b522a"
+ALLOWED_ORIGINS = "https://andamasnoffice-collab.github.io"

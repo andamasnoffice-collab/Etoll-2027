@@ -32,8 +32,13 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
+      - name: TypeScript validation
+        run: npm run lint
+
       - name: Build Vite app
         run: npm run build
+        env:
+          VITE_TELEGRAM_WORKER_URL: ${{ vars.CLOUDFLARE_WORKER_URL }}
 
       - name: Verify build output & add .nojekyll
         run: |
