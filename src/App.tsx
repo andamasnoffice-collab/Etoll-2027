@@ -96,6 +96,13 @@ function RekapTollWorkspace() {
         if (adminMode && value.txMonth && value.depMonth && value.cardList && value.driverList && value.vehicleList && value.profile) {
           setAdminTxs(value.txMonth); setDeposits(value.depMonth); setCards(value.cardList);
           setDrivers(value.driverList); setVehicles(value.vehicleList); setSpjProfile(value.profile);
+        } else if (!adminMode) {
+          // Never retain private admin state when returning to guest mode.
+          setAdminTxs([]); setAllAdminTxs([]); setDeposits([]); setCards([]);
+          setDrivers([]); setVehicles([]); setSpjProfile(DEFAULT_SPJ_PROFILE);
+          for (const key of monthCache.current.keys()) {
+            if (key.startsWith('admin:')) monthCache.current.delete(key);
+          }
         }
         setLoading(false);
         setRefreshing(false);
