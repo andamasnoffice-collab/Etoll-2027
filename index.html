@@ -24,6 +24,44 @@
   </head>
   <body class="bg-slate-50 text-slate-900 dark:bg-[#0B1120] dark:text-slate-100 antialiased">
     <div id="root"></div>
+    <script>
+      (function () {
+        var bootError = '';
+        function showFallback(reason) {
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return;
+          var wrap = document.createElement('div');
+          wrap.style.cssText = 'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:Plus Jakarta Sans,system-ui,sans-serif;background:#f8fafc;color:#0f172a;';
+          var card = document.createElement('div');
+          card.style.cssText = 'max-width:480px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px;box-shadow:0 1px 3px rgba(0,0,0,0.06);';
+          var h = document.createElement('h2');
+          h.textContent = 'Halaman Belum Ter-build atau Gagal Dimuat';
+          h.style.cssText = 'font-size:16px;font-weight:700;margin:0 0 8px;';
+          var p = document.createElement('p');
+          p.textContent = 'Jika Anda membuka aplikasi dari GitHub Pages, pastikan Settings → Pages → Source diatur ke "GitHub Actions", lalu periksa tab Actions hingga proses deploy selesai.';
+          p.style.cssText = 'font-size:13px;line-height:1.5;color:#475569;margin:0 0 12px;';
+          card.appendChild(h);
+          card.appendChild(p);
+          if (reason) {
+            var d = document.createElement('pre');
+            d.textContent = String(reason).slice(0, 300);
+            d.style.cssText = 'font-size:11px;font-family:monospace;background:#f1f5f9;color:#b91c1c;padding:10px;border-radius:8px;overflow:auto;white-space:pre-wrap;margin:0;';
+            card.appendChild(d);
+          }
+          wrap.appendChild(card);
+          root.appendChild(wrap);
+        }
+        window.addEventListener('error', function (e) {
+          if (!bootError) bootError = e.message || (e.target && e.target.src ? 'Gagal memuat: ' + e.target.src : 'Kesalahan skrip.');
+          setTimeout(function () { showFallback(bootError); }, 800);
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          if (!bootError) bootError = (e.reason && (e.reason.message || String(e.reason))) || 'Unhandled promise rejection';
+          setTimeout(function () { showFallback(bootError); }, 800);
+        });
+        setTimeout(function () { showFallback(bootError); }, 4000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
