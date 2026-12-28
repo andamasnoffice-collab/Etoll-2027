@@ -86,6 +86,8 @@ const webhookUpdateSchema = z.object({
 
 let cachedBotUsername: string | null = null;
 let cachedBotCheckedAt = 0;
+const notifyTimestamps: number[] = [];
+const NOTIFY_MAX_PER_MINUTE = 5;
 
 async function startServer() {
   const app = express();
@@ -131,6 +133,30 @@ async function startServer() {
   });
 
   app.post('/api/telegram/notify', async (req, res) => {
+    const requestedWith = String(req.headers['x-requested-with'] || '');
+    if (requestedWith !== 'RekapToll-UNS') {
+      return res.status(403).json({ error: 'Permintaan ditolak (header verifikasi tidak valid).' });
+    }
+    const origin = String(req.headers.origin || '');
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+    if (origin && host) {
+      try {
+        if (new URL(origin).host !== host) {
+          return res.status(403).json({ error: 'Origin permintaan tidak diizinkan.' });
+        }
+      } catch {
+        return res.status(403).json({ error: 'Origin tidak valid.' });
+      }
+    }
+    const now = Date.now();
+    while (notifyTimestamps.length > 0 && now - notifyTimestamps[0] > 60_000) {
+      notifyTimestamps.shift();
+    }
+    if (notifyTimestamps.length >= NOTIFY_MAX_PER_MINUTE) {
+      return res.status(429).json({ error: 'Terlalu banyak notifikasi. Coba lagi dalam 1 menit.' });
+    }
+    notifyTimestamps.push(now);
+
     const parsed = notifySchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Payload tidak valid.' });

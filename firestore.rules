@@ -50,10 +50,13 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
-    function isAdmin() {
+    function isHumanAdmin() {
       return isBootstrappedAdmin()
-        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
-        || isBotWorker();
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isAdmin() {
+      return isHumanAdmin() || isBotWorker();
     }
 
     // ---------- Validation Blueprints ----------
@@ -103,8 +106,11 @@ service cloud.firestore {
         && isValidMonthKey(data.monthKey)
         && isValidDateString(data.date)
         && data.driverLabel is string && data.driverLabel.size() <= 120
+        && !data.driverLabel.matches('.*\\d{13,}.*')
         && data.maskedCard is string && data.maskedCard.size() <= 32
+        && !data.maskedCard.matches('.*\\d{10,}.*')
         && data.invoiceMasked is string && data.invoiceMasked.size() <= 64
+        && !data.invoiceMasked.matches('.*\\d{10,}.*')
         && data.bank is string && data.bank.size() <= 40
         && data.amount is number && data.amount >= 0
         && data.source is string && data.source.size() <= 60
@@ -174,7 +180,7 @@ service cloud.firestore {
         ])
         && isValidMonthKey(data.monthKey)
         && isValidDateString(data.date)
-        && data.amount is number
+        && data.amount is number && data.amount >= -1000000000000 && data.amount <= 1000000000000
         && isValidOptionalHttpsUrl(data.proofUrl)
         && data.proofName is string && data.proofName.size() <= 160
         && data.isOpening is bool
@@ -304,7 +310,7 @@ service cloud.firestore {
           'transactionCount', 'activeDriverCount', 'bankTotals', 'dailyTotals',
           'driverSummaries', 'updatedAt'
         ]);
-      allow delete: if isValidMonthKey(monthKey) && isAdmin();
+      allow delete: if isValidMonthKey(monthKey) && isHumanAdmin();
     }
 
     match /publicTransactions/{txId} {
@@ -320,7 +326,7 @@ service cloud.firestore {
           'monthKey', 'date', 'driverLabel', 'maskedCard',
           'invoiceMasked', 'bank', 'amount', 'source', 'updatedAt'
         ]);
-      allow delete: if isValidId(txId) && isAdmin();
+      allow delete: if isValidId(txId) && isHumanAdmin();
     }
 
     // ---------- Private Admin-Only Collections ----------
@@ -337,7 +343,7 @@ service cloud.firestore {
           'monthKey', 'date', 'etollNumber', 'maskedCard', 'merchant',
           'amount', 'invoiceNumber', 'bank', 'source', 'gdriveUrl', 'updatedAt'
         ]);
-      allow delete: if isValidId(txId) && isAdmin();
+      allow delete: if isValidId(txId) && isHumanAdmin();
     }
 
     match /cards/{cardId} {
@@ -350,7 +356,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'number', 'label', 'nopol', 'bank', 'nfcUid', 'updatedAt'
         ]);
-      allow delete: if isValidId(cardId) && isAdmin();
+      allow delete: if isValidId(cardId) && isHumanAdmin();
     }
 
     match /masterDrivers/{driverId} {
@@ -363,7 +369,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']);
-      allow delete: if isValidId(driverId) && isAdmin();
+      allow delete: if isValidId(driverId) && isHumanAdmin();
     }
 
     match /masterVehicles/{vehicleId} {
@@ -376,7 +382,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['plate', 'updatedAt']);
-      allow delete: if isValidId(vehicleId) && isAdmin();
+      allow delete: if isValidId(vehicleId) && isHumanAdmin();
     }
 
     match /depositHistory/{depositId} {
@@ -392,7 +398,7 @@ service cloud.firestore {
           'monthKey', 'date', 'amount', 'proofUrl', 'proofName',
           'isOpening', 'note', 'updatedAt'
         ]);
-      allow delete: if isValidId(depositId) && isAdmin();
+      allow delete: if isValidId(depositId) && isHumanAdmin();
     }
 
     match /spjProfiles/{profileId} {
@@ -411,7 +417,7 @@ service cloud.firestore {
           'bppTitle', 'bppName', 'bppNip',
           'updatedAt'
         ]);
-      allow delete: if isValidId(profileId) && isAdmin();
+      allow delete: if isValidId(profileId) && isHumanAdmin();
     }
 
     match /telegramEvents/{eventId} {
@@ -420,7 +426,7 @@ service cloud.firestore {
       allow create: if isValidId(eventId) && isValidTelegramEvent(incoming()) && isAdmin()
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(eventId) && isAdmin();
+      allow delete: if isValidId(eventId) && isHumanAdmin();
     }
 
     match /botSessions/{chatId} {
@@ -444,7 +450,7 @@ service cloud.firestore {
       allow create: if isValidId(indexId) && isValidInvoiceIndex(incoming()) && isAdmin()
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(indexId) && isAdmin();
+      allow delete: if isValidId(indexId) && isHumanAdmin();
     }
   }
 }

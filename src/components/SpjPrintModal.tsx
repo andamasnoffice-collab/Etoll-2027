@@ -37,26 +37,54 @@ export function SpjPrintModal({
   const monthLabel = getMonthLabelIndo(selectedMonth);
 
   const displayList = React.useMemo(() => {
-    const items = cards
-      .map((card, originalIdx) => {
-        const formatted = formatCardNumber(card.number);
-        const cleanDigits = formatted.replace(/\D/g, '');
-        const cardTxs = transactions.filter(
-          (t) => t.etollNumber.replace(/\D/g, '') === cleanDigits
-        );
-        const total = cardTxs.reduce((s, t) => s + Number(t.amount || 0), 0);
-        return {
-          originalIdx,
-          name: card.label || 'Belum dipasangkan',
-          nopol: card.nopol || 'Belum dipasangkan',
-          number: formatted,
-          cleanDigits,
-          total,
-          txCount: cardTxs.length,
-        };
-      })
-      .filter((item) => item.total > 0);
+    const map = new Map<
+      string,
+      {
+        originalIdx: number;
+        name: string;
+        nopol: string;
+        number: string;
+        cleanDigits: string;
+        total: number;
+        txCount: number;
+      }
+    >();
 
+    cards.forEach((card, originalIdx) => {
+      const formatted = formatCardNumber(card.number);
+      const cleanDigits = formatted.replace(/\D/g, '');
+      if (!cleanDigits) return;
+      map.set(cleanDigits, {
+        originalIdx,
+        name: card.label || 'Belum dipasangkan',
+        nopol: card.nopol || 'Belum dipasangkan',
+        number: formatted,
+        cleanDigits,
+        total: 0,
+        txCount: 0,
+      });
+    });
+
+    transactions.forEach((tx) => {
+      const cleanDigits = tx.etollNumber.replace(/\D/g, '');
+      if (!cleanDigits) return;
+      if (!map.has(cleanDigits)) {
+        map.set(cleanDigits, {
+          originalIdx: 9999,
+          name: tx.merchant || 'Belum dipasangkan',
+          nopol: 'Belum dipasangkan',
+          number: formatCardNumber(cleanDigits),
+          cleanDigits,
+          total: 0,
+          txCount: 0,
+        });
+      }
+      const entry = map.get(cleanDigits)!;
+      entry.total += Number(tx.amount || 0);
+      entry.txCount += 1;
+    });
+
+    const items = Array.from(map.values()).filter((item) => item.total > 0);
     items.sort((a, b) => {
       if (spjSortBy === 'total-desc') return b.total - a.total;
       if (spjSortBy === 'total-asc') return a.total - b.total;

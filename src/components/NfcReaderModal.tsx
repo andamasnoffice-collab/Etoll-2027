@@ -84,18 +84,38 @@ export function NfcReaderModal({
     setStatus(`Kartu baru terdeteksi (UID: ${uidRaw || 'tidak diketahui'}).`);
   };
 
+  const abortControllerRef = React.useRef<AbortController | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
+  }, []);
+
   const handleStartNfc = async () => {
     if (!nfcSupported) return;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     try {
-      const Reader = (window as unknown as { NDEFReader: new () => { scan: () => Promise<void>; onreading: ((ev: { serialNumber?: string }) => void) | null } }).NDEFReader;
+      const Reader = (
+        window as unknown as {
+          NDEFReader: new () => {
+            scan: (options?: { signal?: AbortSignal }) => Promise<void>;
+            onreading: ((ev: { serialNumber?: string }) => void) | null;
+          };
+        }
+      ).NDEFReader;
       const ndef = new Reader();
-      await ndef.scan();
+      await ndef.scan({ signal: controller.signal });
       setScanning(true);
       setStatus('Sensor NFC aktif. Tempelkan kartu e-Toll...');
       ndef.onreading = (event) => {
         lookupByUidOrCard(event.serialNumber || '');
       };
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       setScanning(false);
       setStatus(`Gagal mengaktifkan NFC: ${err instanceof Error ? err.message : String(err)}`);
     }

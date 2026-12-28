@@ -216,7 +216,7 @@ export function DashboardView({
           </div>
 
           <div
-            className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-800 self-start sm:self-auto"
+            className="inline-flex items-center p-1 rounded-lg bg-slate-100 dark:bg-slate-800 self-start sm:self-auto max-w-full overflow-x-auto"
             role="tablist"
             aria-label="Mode tampilan analitik"
           >

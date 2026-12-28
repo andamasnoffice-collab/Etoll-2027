@@ -256,7 +256,7 @@ export function AppShell({
 
         {/* Workspace Toolbar (Period & Refresh) */}
         <div className="px-4 sm:px-6 pt-5 pb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 max-w-[1320px] w-full mx-auto no-print">
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
             <span>Periode {getMonthLabelIndo(selectedMonth)}</span>
             <span aria-hidden="true">·</span>
             <span>Mode {roleLabel}</span>

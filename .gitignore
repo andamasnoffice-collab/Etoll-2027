@@ -4,5 +4,9 @@ dist/
 coverage/
 .DS_Store
 *.log
+*.local
 .env*
 !.env.example
+.aistudio/
+public/assets/aistudio/
+DRAFT_firestore.rules

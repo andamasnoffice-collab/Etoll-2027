@@ -101,6 +101,33 @@ export function normalizePlate(val: string | null | undefined): string {
     .replace(/\s+/g, ' ');
 }
 
+/**
+ * Generates a deterministic, non-reversible key for public monthlySummaries.driverSummaries
+ * so raw 16-digit e-Toll card numbers are never exposed in Guest Mode collections.
+ */
+export function buildDriverSummaryKey(
+  etollNumber: string | null | undefined,
+  merchant = ''
+): string {
+  const digits = String(etollNumber || '').replace(/\D/g, '');
+  const seed = digits || String(merchant || 'driver').trim().toLowerCase().replace(/\s+/g, '_');
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b1;
+  for (let i = 0; i < seed.length; i += 1) {
+    const code = seed.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hash =
+    ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0')).slice(
+      0,
+      10
+    );
+  return digits.length >= 4 ? `drv_${hash}_${digits.slice(-4)}` : `drv_${hash}`;
+}
+
 export function toSafeFirestoreId(prefix: string, raw: string): string {
   const cleaned = String(raw || '')
     .replace(/[^a-zA-Z0-9_-]/g, '_')

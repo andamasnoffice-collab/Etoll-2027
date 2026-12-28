@@ -129,7 +129,10 @@ export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewP
     try {
       const res = await fetch('/api/telegram/notify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'RekapToll-UNS',
+        },
         body: JSON.stringify({ message: message.trim(), monthKey: selectedMonth }),
       });
       const json = (await res.json()) as { ok?: boolean; error?: string };

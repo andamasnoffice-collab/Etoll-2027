@@ -30,6 +30,7 @@ import {
   type Transaction,
 } from '../types/rekaptoll';
 import {
+  buildDriverSummaryKey,
   detectBankFromCardNumber,
   formatCardNumber,
   getCurrentYearMonth,
@@ -612,7 +613,10 @@ export async function logTelegramEvent(
 
 // ---------- Batch Commit Helper ----------
 async function commitOperationsInChunks(
-  ops: Array<{ type: 'set'; path: [string, string]; data: DocumentData } | { type: 'delete'; path: [string, string] }>
+  ops: Array<
+    | { type: 'set' | 'update'; path: [string, string]; data: DocumentData }
+    | { type: 'delete'; path: [string, string] }
+  >
 ) {
   const CHUNK_SIZE = 350;
   for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
@@ -622,6 +626,8 @@ async function commitOperationsInChunks(
       const ref = doc(db, op.path[0], op.path[1]);
       if (op.type === 'set') {
         batch.set(ref, op.data);
+      } else if (op.type === 'update') {
+        batch.update(ref, op.data);
       } else {
         batch.delete(ref);
       }
@@ -641,13 +647,17 @@ export async function recalculateAndPublishSummaries(
   const cards = allCards ?? (await fetchCards());
   const cardMap = buildDriverNameMap(cards);
 
+  const isValidRangeMonth = (m: string) =>
+    /^\d{4}-\d{2}$/.test(m) && m >= '2000-01' && m <= '2099-12';
+
   const monthSet = new Set<string>();
-  monthSet.add(getCurrentYearMonth());
+  const currentMonth = getCurrentYearMonth();
+  if (isValidRangeMonth(currentMonth)) monthSet.add(currentMonth);
   txs.forEach((t) => {
-    if (/^\d{4}-\d{2}$/.test(t.monthKey)) monthSet.add(t.monthKey);
+    if (isValidRangeMonth(t.monthKey)) monthSet.add(t.monthKey);
   });
   deposits.forEach((d) => {
-    if (/^\d{4}-\d{2}$/.test(d.monthKey)) monthSet.add(d.monthKey);
+    if (isValidRangeMonth(d.monthKey)) monthSet.add(d.monthKey);
   });
 
   const sortedMonths = Array.from(monthSet).sort();
@@ -694,7 +704,7 @@ export async function recalculateAndPublishSummaries(
         dailyTotals[tx.date].count += 1;
       }
 
-      const driverKey = digits || tx.merchant.toLowerCase().replace(/\s+/g, '_');
+      const driverKey = buildDriverSummaryKey(tx.etollNumber, tx.merchant);
       if (!driverMap[driverKey]) {
         driverMap[driverKey] = {
           key: driverKey,
@@ -1055,7 +1065,18 @@ export async function importParsedBackupToFirestore(payload: ParsedBackupPayload
   monthsPublished: number;
   transactionsPublished: number;
 }> {
-  const ops: Array<{ type: 'set'; path: [string, string]; data: DocumentData }> = [];
+  const [existingTxs, existingDrivers, existingVehicles, existingDeposits] = await Promise.all([
+    fetchAdminTransactions('ALL'),
+    fetchMasterDrivers(),
+    fetchMasterVehicles(),
+    fetchDepositHistory('ALL'),
+  ]);
+  const existingTxIds = new Set(existingTxs.map((t) => t.id));
+  const existingDriverIds = new Set(existingDrivers.map((d) => d.id));
+  const existingVehicleIds = new Set(existingVehicles.map((v) => v.id));
+  const existingDepositIds = new Set(existingDeposits.map((d) => d.id));
+
+  const ops: Array<{ type: 'set' | 'update'; path: [string, string]; data: DocumentData }> = [];
 
   payload.cards.forEach((c) => {
     ops.push({
@@ -1073,65 +1094,79 @@ export async function importParsedBackupToFirestore(payload: ParsedBackupPayload
   });
 
   payload.drivers.forEach((d) => {
+    const exists = existingDriverIds.has(d.id);
     ops.push({
-      type: 'set',
+      type: exists ? 'update' : 'set',
       path: ['masterDrivers', d.id],
-      data: {
-        name: d.name,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
+      data: exists
+        ? {
+            name: d.name,
+            updatedAt: serverTimestamp(),
+          }
+        : {
+            name: d.name,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
     });
   });
 
   payload.vehicles.forEach((v) => {
+    const exists = existingVehicleIds.has(v.id);
     ops.push({
-      type: 'set',
+      type: exists ? 'update' : 'set',
       path: ['masterVehicles', v.id],
-      data: {
-        plate: v.plate,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
+      data: exists
+        ? {
+            plate: v.plate,
+            updatedAt: serverTimestamp(),
+          }
+        : {
+            plate: v.plate,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
     });
   });
 
   payload.deposits.forEach((dep) => {
+    const exists = existingDepositIds.has(dep.id);
+    const baseData = {
+      monthKey: dep.monthKey,
+      date: dep.date,
+      amount: dep.amount,
+      proofUrl: dep.proofUrl,
+      proofName: dep.proofName,
+      isOpening: dep.isOpening,
+      note: dep.note,
+      updatedAt: serverTimestamp(),
+    };
     ops.push({
-      type: 'set',
+      type: exists ? 'update' : 'set',
       path: ['depositHistory', dep.id],
-      data: {
-        monthKey: dep.monthKey,
-        date: dep.date,
-        amount: dep.amount,
-        proofUrl: dep.proofUrl,
-        proofName: dep.proofName,
-        isOpening: dep.isOpening,
-        note: dep.note,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
+      data: exists ? baseData : { ...baseData, createdAt: serverTimestamp() },
     });
   });
 
   payload.transactions.forEach((tx) => {
+    const exists = existingTxIds.has(tx.id);
+    const baseData = {
+      monthKey: tx.monthKey,
+      date: tx.date,
+      etollNumber: tx.etollNumber,
+      maskedCard: tx.maskedCard,
+      merchant: tx.merchant,
+      amount: tx.amount,
+      invoiceNumber: tx.invoiceNumber,
+      bank: tx.bank,
+      source: tx.source,
+      gdriveUrl: tx.gdriveUrl,
+      updatedAt: serverTimestamp(),
+    };
     ops.push({
-      type: 'set',
+      type: exists ? 'update' : 'set',
       path: ['transactions', tx.id],
-      data: {
-        monthKey: tx.monthKey,
-        date: tx.date,
-        etollNumber: tx.etollNumber,
-        maskedCard: tx.maskedCard,
-        merchant: tx.merchant,
-        amount: tx.amount,
-        invoiceNumber: tx.invoiceNumber,
-        bank: tx.bank,
-        source: tx.source,
-        gdriveUrl: tx.gdriveUrl,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
+      data: exists ? baseData : { ...baseData, createdAt: serverTimestamp() },
     });
   });
 

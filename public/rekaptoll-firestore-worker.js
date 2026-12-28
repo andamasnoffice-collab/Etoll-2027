@@ -170,7 +170,7 @@ function maskCardNumber(raw) {
 function maskInvoiceNumber(raw) {
   const clean = String(raw || '').trim();
   if (!clean) return '—';
-  if (clean.length <= 4) return `••${clean.slice(-2)}`;
+  if (clean.length <= 4) return '••••';
   return `••••${clean.slice(-4)}`;
 }
 
@@ -184,6 +184,26 @@ function maskNopol(raw) {
   return `${clean.slice(0, 2)} ••••`;
 }
 
+function buildDriverSummaryKey(etollNumber, merchant = '') {
+  const digits = String(etollNumber || '').replace(/\D/g, '');
+  const seed = digits || String(merchant || 'driver').trim().toLowerCase().replace(/\s+/g, '_');
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b1;
+  for (let i = 0; i < seed.length; i += 1) {
+    const code = seed.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hash =
+    ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0')).slice(
+      0,
+      10
+    );
+  return digits.length >= 4 ? `drv_${hash}_${digits.slice(-4)}` : `drv_${hash}`;
+}
+
 function isValidHttpsOrEmpty(url) {
   const clean = String(url || '').trim();
   if (!clean) return '';
@@ -193,20 +213,51 @@ function isValidHttpsOrEmpty(url) {
 
 function detectBankFromCardNumber(cardNumber, fallbackText = '') {
   const digits = String(cardNumber || '').replace(/\D/g, '');
-  const text = String(fallbackText || '').toUpperCase();
-  if (digits.startsWith('603298') || text.includes('MANDIRI') || text.includes('E-MONEY')) {
+  const text = String(fallbackText || '').toLowerCase();
+  if (
+    digits.startsWith('6032') ||
+    digits.startsWith('6087') ||
+    digits.startsWith('6031') ||
+    digits.startsWith('5899') ||
+    digits.startsWith('6035') ||
+    text.includes('mandiri') ||
+    text.includes('e-money') ||
+    text.includes('livin')
+  ) {
     return { bank: 'Mandiri', label: 'Mandiri e-Money' };
   }
-  if (digits.startsWith('601350') || text.includes('BCA') || text.includes('FLAZZ')) {
+  if (
+    digits.startsWith('6013') ||
+    digits.startsWith('6019') ||
+    digits.startsWith('6014') ||
+    digits.startsWith('6015') ||
+    text.includes('bca') ||
+    text.includes('flazz')
+  ) {
     return { bank: 'BCA', label: 'BCA Flazz' };
   }
-  if (digits.startsWith('601460') || digits.startsWith('7546') || text.includes('BRI') || text.includes('BRIZZI')) {
-    return { bank: 'BRI', label: 'BRI BRIZZI' };
+  if (
+    digits.startsWith('6018') ||
+    digits.startsWith('5379') ||
+    digits.startsWith('5221') ||
+    text.includes('bri') ||
+    text.includes('brizzi')
+  ) {
+    return { bank: 'BRI', label: 'BRI Brizzi' };
   }
-  if (digits.startsWith('7545') || text.includes('BNI') || text.includes('TAPCASH')) {
+  if (
+    digits.startsWith('1515') ||
+    digits.startsWith('7546') ||
+    digits.startsWith('5401') ||
+    text.includes('bni') ||
+    text.includes('tapcash')
+  ) {
     return { bank: 'BNI', label: 'BNI TapCash' };
   }
-  return { bank: 'Mandiri', label: 'Kartu e-Toll' };
+  if (digits.startsWith('6030') || text.includes('jakcard') || text.includes('dki')) {
+    return { bank: 'Bank DKI', label: 'DKI JakCard' };
+  }
+  return { bank: 'BCA', label: 'BCA Flazz' };
 }
 
 function getJakartaCurrentDate(now = new Date()) {
@@ -1248,7 +1299,8 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
   let cardCount = 1;
   try {
     summary = await recalculateMonthSummary(env, monthKey, cardCheck.cards);
-    const driverEntry = summary.driverSummaries.find((d) => d.key === rawEtoll);
+    const targetDriverKey = buildDriverSummaryKey(rawEtoll, merchant);
+    const driverEntry = summary.driverSummaries.find((d) => d.key === targetDriverKey);
     if (driverEntry) {
       cardTotal = driverEntry.total;
       cardCount = driverEntry.count;
@@ -1327,7 +1379,7 @@ async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
       dailyTotals[tx.date].count += 1;
     }
 
-    const driverKey = digits || String(tx.merchant || 'driver').toLowerCase().replace(/\s+/g, '_');
+    const driverKey = buildDriverSummaryKey(tx.etollNumber, tx.merchant);
     if (!driverMap[driverKey]) {
       driverMap[driverKey] = {
         key: driverKey,

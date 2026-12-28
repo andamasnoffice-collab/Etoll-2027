@@ -29,6 +29,12 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          // Do not publish raw uploaded reference files from public/assets/aistudio
+          // (may contain legacy RTDB configs or reference data) to static builds / GitHub Pages.
+          const leakedUploadDir = path.resolve(distDir, 'assets/aistudio');
+          if (fs.existsSync(leakedUploadDir)) {
+            fs.rmSync(leakedUploadDir, {recursive: true, force: true});
+          }
         },
       },
     ],

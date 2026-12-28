@@ -222,6 +222,19 @@ export function MasterDataView({
   const handleSaveCardEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCard) return;
+    const digits = editingCard.number.replace(/\D/g, '');
+    if (digits.length !== 16) {
+      onNotify('Nomor kartu e-Toll wajib tepat 16 digit.', 'error');
+      return;
+    }
+    if (
+      cards.some(
+        (c) => c.id !== editingCard.id && c.number.replace(/\D/g, '') === digits
+      )
+    ) {
+      onNotify('Nomor kartu e-Toll tersebut sudah terdaftar pada kartu lain.', 'error');
+      return;
+    }
     setBusy(true);
     try {
       await updateCardRecord(editingCard);
@@ -241,6 +254,27 @@ export function MasterDataView({
     if (!editItem) return;
     const val = editItem.kind === 'vehicle' ? normalizePlate(editItem.value) : editItem.value.trim();
     if (!val) return;
+    if (editItem.kind === 'driver') {
+      const rec = editItem.record as MasterDriver;
+      if (
+        drivers.some(
+          (d) => d.id !== rec.id && d.name.trim().toLowerCase() === val.toLowerCase()
+        )
+      ) {
+        onNotify('Nama driver tersebut sudah terdaftar.', 'error');
+        return;
+      }
+    } else {
+      const rec = editItem.record as MasterVehicle;
+      if (
+        vehicles.some(
+          (v) => v.id !== rec.id && normalizePlate(v.plate) === val
+        )
+      ) {
+        onNotify('Nomor polisi tersebut sudah terdaftar.', 'error');
+        return;
+      }
+    }
     setBusy(true);
     try {
       if (editItem.kind === 'driver') {
@@ -271,6 +305,7 @@ export function MasterDataView({
     try {
       if (confirmDelete.kind === 'card') {
         await deleteCardRecord(confirmDelete.id);
+        await recalculateAndPublishSummaries();
       } else if (confirmDelete.kind === 'driver') {
         const linked = cards.some(
           (c) => c.label.trim().toLowerCase() === confirmDelete.label.trim().toLowerCase()
