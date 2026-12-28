@@ -78,65 +78,78 @@ function RekapTollWorkspace() {
     }
   }, [isAdmin, activeTab]);
 
+  const monthCache = React.useRef(new Map<string, { expiresAt: number; value: {
+    months: string[]; sum: MonthlySummary | null; pub: PublicTransaction[];
+    txMonth?: Transaction[]; depMonth?: DepositEntry[]; cardList?: CardRecord[];
+    driverList?: MasterDriver[]; vehicleList?: MasterVehicle[]; profile?: SpjProfile;
+  } }>());
+
   const loadMonthData = React.useCallback(
     async (monthKey: string, adminMode: boolean, showSpinner = false) => {
+      const cacheKey = `${adminMode ? 'admin' : 'guest'}:${monthKey}`;
+      const cached = monthCache.current.get(cacheKey);
+      if (!showSpinner && cached && cached.expiresAt > Date.now()) {
+        const value = cached.value;
+        setAvailableMonths(value.months);
+        setSummary(value.sum);
+        setPublicTxs(value.pub);
+        if (adminMode && value.txMonth && value.depMonth && value.cardList && value.driverList && value.vehicleList && value.profile) {
+          setAdminTxs(value.txMonth); setDeposits(value.depMonth); setCards(value.cardList);
+          setDrivers(value.driverList); setVehicles(value.vehicleList); setSpjProfile(value.profile);
+        }
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
       if (showSpinner) setRefreshing(true);
       else setLoading(true);
       try {
         const [months, sum, pub] = await Promise.all([
-          fetchAvailableSummaryMonths(),
-          fetchMonthlySummary(monthKey),
-          fetchPublicTransactions(monthKey),
+          fetchAvailableSummaryMonths(), fetchMonthlySummary(monthKey), fetchPublicTransactions(monthKey),
         ]);
-
-        const mergedMonths = Array.from(new Set([getCurrentYearMonth(), monthKey, ...months]))
-          .sort()
-          .reverse();
-        setAvailableMonths(mergedMonths);
-        setSummary(sum);
-        setPublicTxs(pub);
-
+        const value: {
+          months: string[]; sum: MonthlySummary | null; pub: PublicTransaction[];
+          txMonth?: Transaction[]; depMonth?: DepositEntry[]; cardList?: CardRecord[];
+          driverList?: MasterDriver[]; vehicleList?: MasterVehicle[]; profile?: SpjProfile;
+        } = {
+          months: Array.from(new Set([getCurrentYearMonth(), monthKey, ...months])).sort().reverse(),
+          sum, pub,
+        };
         if (adminMode) {
-          const [txMonth, depMonth, cardList, driverList, vehicleList, profile] =
-            await Promise.all([
-              fetchAdminTransactions(monthKey),
-              fetchDepositHistory(monthKey),
-              fetchCards(),
-              fetchMasterDrivers(),
-              fetchMasterVehicles(),
-              fetchSpjProfile(),
-            ]);
-          setAdminTxs(txMonth);
-          setDeposits(depMonth);
-          setCards(cardList);
-          setDrivers(driverList);
-          setVehicles(vehicleList);
-          setSpjProfile(profile);
+          const [txMonth, depMonth, cardList, driverList, vehicleList, profile] = await Promise.all([
+            fetchAdminTransactions(monthKey), fetchDepositHistory(monthKey), fetchCards(),
+            fetchMasterDrivers(), fetchMasterVehicles(), fetchSpjProfile(),
+          ]);
+          Object.assign(value, { txMonth, depMonth, cardList, driverList, vehicleList, profile });
+          setAdminTxs(txMonth); setDeposits(depMonth); setCards(cardList);
+          setDrivers(driverList); setVehicles(vehicleList); setSpjProfile(profile);
         } else {
-          // Clear private state immediately when not admin
-          setAdminTxs([]);
-          setAllAdminTxs([]);
-          setDeposits([]);
-          setCards([]);
-          setDrivers([]);
-          setVehicles([]);
-          setSpjProfile(DEFAULT_SPJ_PROFILE);
+          setAdminTxs([]); setAllAdminTxs([]); setDeposits([]); setCards([]);
+          setDrivers([]); setVehicles([]); setSpjProfile(DEFAULT_SPJ_PROFILE);
         }
+        monthCache.current.set(cacheKey, { expiresAt: Date.now() + 60_000, value });
+        setAvailableMonths(value.months); setSummary(value.sum); setPublicTxs(value.pub);
       } catch (err) {
         console.error('Data load error:', err);
         notify('Gagal memuat sebagian data dari Cloud Firestore.', 'error');
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        setLoading(false); setRefreshing(false);
       }
     },
     [notify]
   );
 
-  const loadMasterTabTransactions = React.useCallback(async () => {
+  const masterTransactionsCache = React.useRef<{ expiresAt: number; value: Transaction[] } | null>(null);
+  const loadMasterTabTransactions = React.useCallback(async (force = false) => {
     if (!isAdmin) return;
+    const cached = masterTransactionsCache.current;
+    if (!force && cached && cached.expiresAt > Date.now()) {
+      setAllAdminTxs(cached.value);
+      return;
+    }
     try {
       const list = await fetchAdminTransactions('ALL');
+      masterTransactionsCache.current = { expiresAt: Date.now() + 5 * 60_000, value: list };
       setAllAdminTxs(list);
     } catch {
       notify('Gagal memuat riwayat transaksi untuk analisis kartu.', 'error');
@@ -196,16 +209,10 @@ function RekapTollWorkspace() {
   };
 
   const handleReloadMaster = async () => {
-    const [cardList, driverList, vehicleList] = await Promise.all([
-      fetchCards(),
-      fetchMasterDrivers(),
-      fetchMasterVehicles(),
-    ]);
-    setCards(cardList);
-    setDrivers(driverList);
-    setVehicles(vehicleList);
-    await loadMasterTabTransactions();
+    masterTransactionsCache.current = null;
+    monthCache.current.delete(`admin:${selectedMonth}`);
     await loadMonthData(selectedMonth, true, true);
+    await loadMasterTabTransactions(true);
   };
 
   return (
