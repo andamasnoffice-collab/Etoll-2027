@@ -1,6 +1,6 @@
 import React from 'react';
 import { Copy, Download, RefreshCw, Send, ShieldCheck, ShieldOff } from 'lucide-react';
-import { firebaseConfig } from '../lib/firebase';
+import { auth, firebaseConfig } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import {
   BOT_WORKER_UID,
@@ -40,8 +40,24 @@ const WORKER_ENV_ROWS = [
   { name: 'GDRIVE_ROOT_FOLDER_ID', kind: 'Variable (Opsional)', value: 'ID folder induk Drive' },
 ];
 
+const WORKER_BASE_URL = String(import.meta.env.VITE_TELEGRAM_WORKER_URL || '').trim().replace(/\\/+$/, '');
+
 export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewProps) {
   const { user } = useAuth();
+
+  const workerFetch = React.useCallback(async (path: string, init: RequestInit = {}) => {
+    if (!WORKER_BASE_URL) throw new Error('URL Cloudflare Worker belum dikonfigurasi pada GitHub Actions variable CLOUDFLARE_WORKER_URL.');
+    if (!user) throw new Error('Sesi login Admin tidak tersedia.');
+    const idToken = await user.getIdToken();
+    return fetch(`${WORKER_BASE_URL}${path}`, {
+      ...init,
+      headers: {
+        ...(init.headers || {}),
+        Authorization: `Bearer ${idToken}`,
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+    });
+  }, [user]);
   const isOwner = Boolean(user?.emailVerified && user?.email === BOOTSTRAPPED_ADMIN_EMAIL);
 
   const [status, setStatus] = React.useState<TelegramStatus | null>(null);
@@ -67,8 +83,8 @@ export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewP
     setLoading(true);
     try {
       const [statusRes, eventsRes, registered] = await Promise.all([
-        fetch('/api/telegram/status').catch(() => null),
-        fetch('/api/telegram/events').catch(() => null),
+        workerFetch('/api/telegram/status').catch(() => null),
+        workerFetch('/api/telegram/events').catch(() => null),
         checkBotWorkerRegistered(),
       ]);
       if (statusRes?.ok && statusRes.headers.get('content-type')?.includes('application/json')) {
@@ -84,7 +100,7 @@ export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewP
     } finally {
       setLoading(false);
     }
-  }, [onNotify]);
+  }, [onNotify, workerFetch]);
 
   React.useEffect(() => {
     loadStatus();
@@ -127,12 +143,8 @@ export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewP
     if (!message.trim()) return;
     setSending(true);
     try {
-      const res = await fetch('/api/telegram/notify', {
+      const res = await workerFetch('/api/telegram/notify', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'RekapToll-UNS',
-        },
         body: JSON.stringify({ message: message.trim(), monthKey: selectedMonth }),
       });
       const json = (await res.json()) as { ok?: boolean; error?: string };
@@ -290,10 +302,10 @@ export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewP
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
           <div>
             <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Status Notifikasi Server Web
+              Status Cloudflare Worker
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Opsional untuk mengirim ringkasan bulanan langsung dari dashboard admin melalui server proxy.
+              Status backend Cloudflare Worker untuk webhook Telegram dan notifikasi dashboard.
             </p>
           </div>
           <button
@@ -359,7 +371,7 @@ export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewP
             Kirim Ringkasan Periode ke Bot Telegram
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Mengirim pesan melalui proxy server agar token tidak pernah terekspos ke browser.
+            Pesan dikirim melalui Cloudflare Worker. Token Telegram tetap tersimpan sebagai Secret di Cloudflare.
           </p>
         </div>
         <textarea
@@ -371,7 +383,7 @@ export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewP
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={sending || !status?.tokenConfigured || !status?.adminChatConfigured}
+            disabled={sending || !WORKER_BASE_URL || !status?.tokenConfigured || !status?.adminChatConfigured}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-40 text-white text-xs font-semibold transition-colors"
           >
             <Send className="w-3.5 h-3.5" />
@@ -389,7 +401,7 @@ export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewP
         </div>
         {events.length === 0 ? (
           <p className="p-6 text-xs text-slate-500 dark:text-slate-400 text-center">
-            Belum ada aktivitas webhook atau notifikasi pada sesi server ini.
+            Belum ada riwayat aktivitas yang disediakan Worker. Periksa Cloudflare Workers Logs.
           </p>
         ) : (
           <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
