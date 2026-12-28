@@ -41,7 +41,7 @@ const WORKER_ENV_ROWS = [
   { name: 'GDRIVE_ROOT_FOLDER_ID', kind: 'Variable (Opsional)', value: 'ID folder induk Drive' },
 ];
 
-const WORKER_BASE_URL = String(import.meta.env.VITE_TELEGRAM_WORKER_URL || '').trim().replace(/\\/+$/, '');
+const WORKER_BASE_URL = String(import.meta.env.VITE_TELEGRAM_WORKER_URL || '').trim().replace(/\/+$/, '');
 
 export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewProps) {
   const { user } = useAuth();
