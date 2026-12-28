@@ -29,6 +29,7 @@ const WORKER_ENV_ROWS = [
   { name: 'FIREBASE_WEB_API_KEY', kind: 'Variable', value: firebaseConfig.apiKey },
   { name: 'DEPOSIT_TARGET_ACCOUNT', kind: 'Variable', value: '671001021220533' },
   { name: 'TELEGRAM_BOT_TOKEN', kind: 'Secret', value: 'Dari @BotFather' },
+  { name: 'TELEGRAM_ADMIN_CHAT_ID', kind: 'Variable', value: 'ID chat admin Telegram' },
   { name: 'TELEGRAM_WEBHOOK_SECRET', kind: 'Secret', value: 'Token acak verifikasi webhook' },
   { name: 'GEMINI_API_KEY', kind: 'Secret', value: 'Satu atau multi-key dipisah koma' },
   {
