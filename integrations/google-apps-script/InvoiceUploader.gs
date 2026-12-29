@@ -53,33 +53,40 @@ function doPost(e) {
       return jsonOutput_({ ok: false, error: 'Ukuran gambar kosong atau melebihi 10 MB.' });
     }
 
-    const root = getRootFolder_(props);
-    const monthFolder = getOrCreateFolder_(root, monthKey);
+    // Serialize duplicate check + create so simultaneous retries do not create two files.
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      const root = getRootFolder_(props);
+      const monthFolder = getOrCreateFolder_(root, monthKey);
 
-    // Idempotency: retrying the same upload reuses the existing file.
-    const existing = monthFolder.getFilesByName(fileName);
-    if (existing.hasNext()) {
-      const file = existing.next();
+      // Idempotency: retrying the same upload reuses the existing file.
+      const existing = monthFolder.getFilesByName(fileName);
+      if (existing.hasNext()) {
+        const file = existing.next();
+        return jsonOutput_({
+          ok: true,
+          reused: true,
+          fileId: file.getId(),
+          fileName: file.getName(),
+          url: file.getUrl(),
+          webViewLink: file.getUrl()
+        });
+      }
+
+      const blob = Utilities.newBlob(bytes, mimeType, fileName);
+      const file = monthFolder.createFile(blob);
       return jsonOutput_({
         ok: true,
-        reused: true,
+        reused: false,
         fileId: file.getId(),
         fileName: file.getName(),
         url: file.getUrl(),
         webViewLink: file.getUrl()
       });
+    } finally {
+      lock.releaseLock();
     }
-
-    const blob = Utilities.newBlob(bytes, mimeType, fileName);
-    const file = monthFolder.createFile(blob);
-    return jsonOutput_({
-      ok: true,
-      reused: false,
-      fileId: file.getId(),
-      fileName: file.getName(),
-      url: file.getUrl(),
-      webViewLink: file.getUrl()
-    });
   } catch (err) {
     return jsonOutput_({
       ok: false,
