@@ -36,8 +36,9 @@ const WORKER_ENV_ROWS = [
     kind: 'Secret',
     value: 'JSON Service Account milik project Firebase',
   },
-  { name: 'GDRIVE_WEBHOOK_URL', kind: 'Variable (Opsional)', value: 'URL Apps Script upload struk' },
-  { name: 'GDRIVE_ROOT_FOLDER_ID', kind: 'Variable (Opsional)', value: 'ID folder induk Drive' },
+  { name: 'GDRIVE_WEBHOOK_URL', kind: 'Variable', value: 'URL Apps Script Web App upload struk' },
+  { name: 'GDRIVE_UPLOAD_SECRET', kind: 'Secret', value: 'Sama dengan Script Property Apps Script' },
+  { name: 'GDRIVE_ROOT_FOLDER_ID', kind: 'Variable (Opsional)', value: 'ID folder induk Drive; kosong = otomatis' },
 ];
 
 export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewProps) {

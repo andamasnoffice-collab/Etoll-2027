@@ -1,11 +1,14 @@
 import {
   collection,
   deleteDoc,
+  documentId,
   doc,
   getDoc,
   getDocs,
   limit,
   query,
+  orderBy,
+  startAfter,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -84,7 +87,7 @@ export async function fetchAvailableSummaryMonths(): Promise<string[]> {
       collection(db, path),
       where('monthKey', '>=', '2000-01'),
       where('monthKey', '<=', '2099-12'),
-      limit(36)
+      limit(120)
     );
     const snap = await getDocs(q);
     const months = snap.docs
@@ -199,36 +202,52 @@ export async function unregisterBotWorkerAdmin(): Promise<void> {
 export async function fetchAdminTransactions(monthKey?: string): Promise<Transaction[]> {
   const path = 'transactions';
   try {
-    const q =
-      monthKey && monthKey !== 'ALL'
-        ? query(collection(db, path), where('monthKey', '==', monthKey), limit(500))
-        : query(collection(db, path), limit(1000));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => {
+    const rows: Transaction[] = [];
+    if (monthKey && monthKey !== 'ALL') {
+      const snap = await getDocs(query(
+        collection(db, path), where('monthKey', '==', monthKey), limit(500)
+      ));
+      rows.push(...snap.docs.map((d) => {
         const data = d.data();
         return {
-          id: d.id,
-          monthKey: String(data.monthKey || ''),
-          date: String(data.date || ''),
+          id: d.id, monthKey: String(data.monthKey || ''), date: String(data.date || ''),
           etollNumber: String(data.etollNumber || ''),
           maskedCard: String(data.maskedCard || maskCardNumber(String(data.etollNumber || ''))),
-          merchant: String(data.merchant || ''),
-          amount: Number(data.amount || 0),
-          invoiceNumber: String(data.invoiceNumber || ''),
-          bank: String(data.bank || 'BCA'),
-          source: String(data.source || 'Telegram Bot'),
-          gdriveUrl: String(data.gdriveUrl || ''),
-          createdAt: data.createdAt,
-          updatedAt: data.updatedAt,
+          merchant: String(data.merchant || ''), amount: Number(data.amount || 0),
+          invoiceNumber: String(data.invoiceNumber || ''), bank: String(data.bank || 'BCA'),
+          source: String(data.source || 'Telegram Bot'), gdriveUrl: String(data.gdriveUrl || ''),
+          createdAt: data.createdAt, updatedAt: data.updatedAt,
         };
-      })
-      .sort((a, b) => b.date.localeCompare(a.date));
+      }));
+    } else {
+      // Cursor pagination keeps the complete five-year history available beyond 1,000 docs.
+      let cursor: import('firebase/firestore').QueryDocumentSnapshot | undefined;
+      while (true) {
+        const pageQuery = cursor
+          ? query(collection(db, path), orderBy(documentId()), startAfter(cursor), limit(500))
+          : query(collection(db, path), orderBy(documentId()), limit(500));
+        const snap = await getDocs(pageQuery);
+        rows.push(...snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id, monthKey: String(data.monthKey || ''), date: String(data.date || ''),
+            etollNumber: String(data.etollNumber || ''),
+            maskedCard: String(data.maskedCard || maskCardNumber(String(data.etollNumber || ''))),
+            merchant: String(data.merchant || ''), amount: Number(data.amount || 0),
+            invoiceNumber: String(data.invoiceNumber || ''), bank: String(data.bank || 'BCA'),
+            source: String(data.source || 'Telegram Bot'), gdriveUrl: String(data.gdriveUrl || ''),
+            createdAt: data.createdAt, updatedAt: data.updatedAt,
+          };
+        }));
+        if (snap.size < 500) break;
+        cursor = snap.docs[snap.docs.length - 1];
+      }
+    }
+    return rows.sort((a, b) => b.date.localeCompare(a.date));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
-
 export async function fetchCards(): Promise<CardRecord[]> {
   const path = 'cards';
   try {
@@ -292,33 +311,45 @@ export async function fetchMasterVehicles(): Promise<MasterVehicle[]> {
 export async function fetchDepositHistory(monthKey?: string): Promise<DepositEntry[]> {
   const path = 'depositHistory';
   try {
-    const q =
-      monthKey && monthKey !== 'ALL'
-        ? query(collection(db, path), where('monthKey', '==', monthKey), limit(200))
-        : query(collection(db, path), limit(500));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => {
+    const rows: DepositEntry[] = [];
+    if (monthKey && monthKey !== 'ALL') {
+      const snap = await getDocs(query(
+        collection(db, path), where('monthKey', '==', monthKey), limit(200)
+      ));
+      rows.push(...snap.docs.map((d) => {
         const data = d.data();
         return {
-          id: d.id,
-          monthKey: String(data.monthKey || ''),
-          date: String(data.date || ''),
-          amount: Number(data.amount || 0),
-          proofUrl: String(data.proofUrl || ''),
-          proofName: String(data.proofName || ''),
-          isOpening: Boolean(data.isOpening),
-          note: String(data.note || ''),
-          createdAt: data.createdAt,
-          updatedAt: data.updatedAt,
+          id: d.id, monthKey: String(data.monthKey || ''), date: String(data.date || ''),
+          amount: Number(data.amount || 0), proofUrl: String(data.proofUrl || ''),
+          proofName: String(data.proofName || ''), isOpening: Boolean(data.isOpening),
+          note: String(data.note || ''), createdAt: data.createdAt, updatedAt: data.updatedAt,
         };
-      })
-      .sort((a, b) => b.date.localeCompare(a.date));
+      }));
+    } else {
+      let cursor: import('firebase/firestore').QueryDocumentSnapshot | undefined;
+      while (true) {
+        const pageQuery = cursor
+          ? query(collection(db, path), orderBy(documentId()), startAfter(cursor), limit(500))
+          : query(collection(db, path), orderBy(documentId()), limit(500));
+        const snap = await getDocs(pageQuery);
+        rows.push(...snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id, monthKey: String(data.monthKey || ''), date: String(data.date || ''),
+            amount: Number(data.amount || 0), proofUrl: String(data.proofUrl || ''),
+            proofName: String(data.proofName || ''), isOpening: Boolean(data.isOpening),
+            note: String(data.note || ''), createdAt: data.createdAt, updatedAt: data.updatedAt,
+          };
+        }));
+        if (snap.size < 500) break;
+        cursor = snap.docs[snap.docs.length - 1];
+      }
+    }
+    return rows.sort((a, b) => b.date.localeCompare(a.date));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
-
 export async function fetchSpjProfile(): Promise<SpjProfile> {
   const path = 'spjProfiles/default';
   try {

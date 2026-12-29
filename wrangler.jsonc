@@ -1,0 +1,7 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "etoll-2027",
+  "main": "public/rekaptoll-firestore-worker.js",
+  "compatibility_date": "2026-12-29",
+  "workers_dev": true
+}
