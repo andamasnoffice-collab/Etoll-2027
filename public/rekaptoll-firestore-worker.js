@@ -287,6 +287,15 @@ async function sha256Hex(value) {
 // ---------- Firebase Auth Custom Token & Firestore REST Client ----------
 let firebaseTokenCache = { token: null, expiresAt: 0 };
 
+// Cache master kartu per isolate Worker untuk menghindari LIST cards pada setiap transaksi.
+// TTL singkat membatasi data usang; promise bersama mencegah pembacaan paralel berulang.
+const MASTER_CARDS_CACHE_TTL_MS = 5 * 60 * 1000;
+let masterCardsCache = { cards: null, expiresAt: 0, pending: null, scope: '' };
+
+function invalidateMasterCardsCache() {
+  masterCardsCache = { cards: null, expiresAt: 0, pending: null, scope: '' };
+}
+
 function getFirebaseConfig(env) {
   const projectId = String(env.FIREBASE_PROJECT_ID || 'intense-sign-hm2sj').trim();
   const databaseId = String(
@@ -522,6 +531,37 @@ async function fsListCollection(env, collectionName, maxLimit = 200) {
   }
   const json = await res.json();
   return (json.documents || []).map((d) => parseFirestoreDoc(d)).filter(Boolean);
+}
+
+async function getMasterCards(env) {
+  const { projectId, databaseId } = getFirebaseConfig(env);
+  const scope = projectId + '/' + databaseId;
+  const now = Date.now();
+
+  if (masterCardsCache.scope === scope && masterCardsCache.cards && masterCardsCache.expiresAt > now) {
+    return masterCardsCache.cards;
+  }
+  if (masterCardsCache.scope === scope && masterCardsCache.pending) {
+    return masterCardsCache.pending;
+  }
+
+  const pending = fsListCollection(env, 'cards', 200)
+    .then((cards) => {
+      masterCardsCache = {
+        cards,
+        expiresAt: Date.now() + MASTER_CARDS_CACHE_TTL_MS,
+        pending: null,
+        scope,
+      };
+      return cards;
+    })
+    .catch((err) => {
+      if (masterCardsCache.scope === scope) masterCardsCache.pending = null;
+      throw err;
+    });
+
+  masterCardsCache = { cards: null, expiresAt: 0, pending, scope };
+  return pending;
 }
 
 // ---------- Bot Sessions (Firestore /botSessions/{chatId}) ----------
@@ -1094,7 +1134,7 @@ async function handlePendingEditInput(msg, session, env, botToken) {
 // ---------- Master Cards Lookup & Register ----------
 async function findRegisteredCard(env, cardNumber) {
   const cleanNumber = String(cardNumber || '').replace(/\D/g, '');
-  const cards = await fsListCollection(env, 'cards', 200);
+  const cards = await getMasterCards(env);
   const match = cards.find((c) => String(c.number || '').replace(/\D/g, '') === cleanNumber);
   return { registered: Boolean(match), card: match || null, cards };
 }
@@ -1127,6 +1167,7 @@ async function registerPendingCardAndContinue(session, env, botToken, chatId, me
           updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
         },
       ]);
+      invalidateMasterCardsCache();
     }
     session.awaitingAction = '';
     await savePendingSession(env, chatId, session);
