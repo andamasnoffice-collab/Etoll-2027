@@ -10,7 +10,8 @@
 // - FIREBASE_WEB_API_KEY        (Variable)
 // - FIREBASE_PROJECT_ID         (Variable, default: intense-sign-hm2sj)
 // - FIRESTORE_DATABASE_ID       (Variable, default: ai-studio-a8786249-98d6-4637-9e8e-8007a90b522a)
-// - GDRIVE_WEBHOOK_URL          (Variable, opsional untuk upload foto struk ke Google Drive)
+// - GDRIVE_WEBHOOK_URL          (Variable, URL Apps Script Web App untuk upload foto struk)
+// - GDRIVE_UPLOAD_SECRET         (Secret, harus sama dengan Script Property Apps Script)
 // - GDRIVE_ROOT_FOLDER_ID       (Variable, opsional ID folder induk Drive)
 // - DEPOSIT_TARGET_ACCOUNT      (Variable, opsional, default: 671001021220533)
 //
@@ -1494,6 +1495,7 @@ async function uploadInvoiceToGDriveWebhook(env, { base64, fileName, folderName,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        uploadSecret: String(env.GDRIVE_UPLOAD_SECRET || ''),
         base64Data: base64,
         base64,
         fileName,
