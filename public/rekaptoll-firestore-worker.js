@@ -1384,7 +1384,7 @@ async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
     fsGetDoc(env, 'monthlySummaries', prevMonthKey),
     fsQueryByMonth(env, 'transactions', monthKey, 500),
     fsQueryByMonth(env, 'depositHistory', monthKey, 200),
-    preloadedCards ? Promise.resolve(preloadedCards) : fsListCollection(env, 'cards', 200),
+    preloadedCards ? Promise.resolve(preloadedCards) : getMasterCards(env),
   ]);
 
   const cardMap = new Map();
