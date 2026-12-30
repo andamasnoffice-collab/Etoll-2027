@@ -34,3 +34,19 @@ assert.match(rules, /request\.auth\.uid == 'rekaptoll-telegram-worker'/);
 assert.match(rules, /exists\(\/databases\/\$\(database\)\/documents\/admins\/\$\(request\.auth\.uid\)\)/);
 
 console.log('Worker security invariants: PASS');
+
+const accessGate = section(worker, 'async function handleTelegramUpdateSafe', 'async function handleTelegramUpdate(');
+assert.match(accessGate, /const allowedUserId = String\(env\.TELEGRAM_ALLOWED_USER_ID \|\| ''\)\.trim\(\)/);
+assert.match(accessGate, /if \(!allowedUserId \|\| !\/\^\\d\+\$\/\.test\(allowedUserId\)\)/);
+assert.match(accessGate, /update\.callback_query\?\.from\?\.id/);
+assert.match(accessGate, /update\.message\?\.from\?\.id/);
+assert.match(accessGate, /update\.edited_message\?\.from\?\.id/);
+assert.match(accessGate, /String\(senderId\) !== allowedUserId/);
+
+// Input bounds and date/amount checks must happen before transaction commit.
+assert.match(worker, /const maxBodyBytes = 1024 \* 1024/);
+assert.match(worker, /if \(!isCalendarDate\(date\)\)/);
+assert.match(worker, /!Number\.isSafeInteger\(amount\) \|\| amount <= 0/);
+
+console.log('Telegram sender authorization and payload validation: PASS');
+
