@@ -30,6 +30,8 @@ jobs:
         run: npm run lint
       - name: Telegram Worker syntax validation
         run: node --check public/rekaptoll-firestore-worker.js
+      - name: Telegram Worker security invariant tests
+        run: node tests/worker-security.test.mjs
       - name: Production build
         run: npm run build
       - name: Verify static output
