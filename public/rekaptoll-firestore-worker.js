@@ -1253,6 +1253,10 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
   const monthKey = date.slice(0, 7);
   const merchant = cleanStr(session.merchant || 'Top Up e-Toll', 150);
   const amount = Math.max(0, Number(session.amount) || 0);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    await editTelegramMessage(botToken, chatId, messageId, '❌ Nominal transaksi harus berupa angka bulat lebih dari 0.');
+    return;
+  }
   const invoiceNumber = cleanStr(session.invoiceNumber || `INV-${Date.now()}`, 120);
   const invoiceClean = invoiceNumber.toLowerCase();
 
