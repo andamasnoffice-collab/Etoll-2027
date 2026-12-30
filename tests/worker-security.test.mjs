@@ -1,0 +1,36 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const worker = readFileSync('public/rekaptoll-firestore-worker.js', 'utf8');
+const rules = readFileSync('firestore.rules', 'utf8');
+
+function section(source, start, end) {
+  const from = source.indexOf(start);
+  assert.notEqual(from, -1, `Missing section: ${start}`);
+  const to = source.indexOf(end, from + start.length);
+  assert.notEqual(to, -1, `Missing section end: ${end}`);
+  return source.slice(from, to);
+}
+
+// Webhook must fail closed unless the secret is configured and matches.
+assert.match(worker, /if\s*\(!webhookSecret\)[\s\S]{0,180}status:\s*503/);
+assert.match(worker, /timingSafeEqual\(headerSecret, webhookSecret\)/);
+assert.match(worker, /Number\.isSafeInteger\(update\.update_id\)/);
+
+// Bot identity gate must reject requests when the allow-list is absent or invalid.
+assert.match(worker, /TELEGRAM_ALLOWED_USER_ID/);
+assert.match(worker, /Number\.isSafeInteger/);
+assert.match(worker, /from\.id/);
+
+// Transaction idempotency: invoice index and transaction writes require non-existence.
+const saveFlow = section(worker, 'async function processFinalSave', '// Rebuild saldo berantai');
+assert.equal((saveFlow.match(/currentDocument:\s*\{\s*exists:\s*false\s*\}/g) || []).length, 2);
+assert.match(saveFlow, /invoiceIndex/);
+assert.match(saveFlow, /publicTransactions/);
+
+// Firestore is default-deny and bot worker requires an explicit admin registry record.
+assert.match(rules, /allow read, write: if false/);
+assert.match(rules, /request\.auth\.uid == 'rekaptoll-telegram-worker'/);
+assert.match(rules, /exists\(\/databases\/\$\(database\)\/documents\/admins\/\$\(request\.auth\.uid\)\)/);
+
+console.log('Worker security invariants: PASS');
