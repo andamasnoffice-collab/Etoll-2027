@@ -1418,6 +1418,9 @@ async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
         name: getDocResourceName(env, 'monthlySummaries', monthKey),
         fields: toFirestoreFields(summary),
       },
+      // First transaction in a month must create the summary document.
+      // Subsequent writes update the same document.
+      currentDocument: { exists: false },
       updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
     },
   ]);
