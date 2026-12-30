@@ -820,7 +820,7 @@ async function handleKasbonPhotoMessage(msg, fileId, env, botToken, geminiApiKey
     const amount = Number(bankData.amount) || 0;
     const date = String(bankData.date || '');
     const ref = String(bankData.referenceId || '').trim();
-    if (bankData.success !== true || amount <= 0 || !isCalendarDate(date) || !ref) {
+    if (bankData.success !== true || !Number.isSafeInteger(amount) || amount <= 0 || !isCalendarDate(date) || !ref || ref.length > 160) {
       await editKasbonStatusMessage(
         botToken,
         chatId,
@@ -844,8 +844,8 @@ async function saveDepositTransfer(data, base64Image, env, botToken, chatId, mes
   const monthKey = date.slice(0, 7);
   const amount = Math.max(0, Number(data.amount) || 0);
   const ref = String(data.referenceId || '').trim();
-  if (!ref || amount <= 0 || !isCalendarDate(date)) {
-    throw new Error('Data deposit tidak valid: tanggal, nominal, atau referensi bank kosong.');
+  if (!ref || ref.length > 160 || !Number.isSafeInteger(amount) || amount <= 0 || !isCalendarDate(date)) {
+    throw new Error('Data deposit tidak valid: tanggal, nominal bulat, atau referensi bank tidak valid.');
   }
   // Hash the complete bank reference to avoid collisions caused by sanitizing/truncating it.
   const safeRef = (await sha256Hex(ref)).slice(0, 40);
