@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -84,6 +85,7 @@ export async function fetchAvailableSummaryMonths(): Promise<string[]> {
       collection(db, path),
       where('monthKey', '>=', '2000-01'),
       where('monthKey', '<=', '2099-12'),
+      orderBy('monthKey', 'desc'),
       limit(36)
     );
     const snap = await getDocs(q);
