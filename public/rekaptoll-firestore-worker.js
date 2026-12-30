@@ -5,6 +5,7 @@
 // Variabel Lingkungan & Secrets yang wajib diatur di Cloudflare Worker:
 // - TELEGRAM_BOT_TOKEN          (Secret)
 // - TELEGRAM_WEBHOOK_SECRET     (Secret)
+// - TELEGRAM_ALLOWED_USER_ID    (Variable: numeric Telegram user ID tunggal yang boleh memakai bot)
 // - GEMINI_API_KEY              (Secret, boleh dipisah koma atau GEMINI_API_KEY_1..5)
 // - FIREBASE_SERVICE_ACCOUNT_JSON (Secret, JSON Service Account milik project Firebase Anda)
 // - FIREBASE_WEB_API_KEY        (Variable)
@@ -678,6 +679,22 @@ async function editKasbonStatusMessage(botToken, chatId, messageId, text, replyM
 
 async function handleTelegramUpdateSafe(update, env) {
   const botToken = env.TELEGRAM_BOT_TOKEN;
+  // Fail closed: hanya satu akun Telegram yang diizinkan menjalankan bot.
+  // Gunakan from.id (identitas akun), bukan chat.id (lokasi chat/grup).
+  const allowedUserId = String(env.TELEGRAM_ALLOWED_USER_ID || '').trim();
+  const senderId =
+    update.callback_query?.from?.id ??
+    update.message?.from?.id ??
+    update.edited_message?.from?.id;
+  if (!allowedUserId || !/^\d+$/.test(allowedUserId)) {
+    console.error('TELEGRAM_ALLOWED_USER_ID belum dikonfigurasi dengan ID numerik.');
+    return;
+  }
+  if (senderId === undefined || senderId === null || String(senderId) !== allowedUserId) {
+    console.warn('Telegram update ditolak: akun tidak ada dalam daftar pengunggah.');
+    return;
+  }
+
   const chatId =
     update.callback_query?.message?.chat?.id ||
     update.message?.chat?.id ||
