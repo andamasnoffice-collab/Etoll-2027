@@ -526,11 +526,8 @@ async function fsQueryByMonth(env, collectionName, monthKey, maxLimit = 5000) {
     const pageDocuments = rows.filter((row) => row.document).map((row) => row.document);
     if (pageDocuments.length === 0) break;
 
-    // startAt is inclusive; discard the cursor document returned by the next page.
-    const freshDocuments = lastDocumentName
-      ? pageDocuments.filter((document) => document.name !== lastDocumentName)
-      : pageDocuments;
-    documents.push(...freshDocuments);
+    // before:false makes the cursor exclusive (startAfter), so no row is repeated.
+    documents.push(...pageDocuments);
     lastDocumentName = pageDocuments[pageDocuments.length - 1].name;
 
     if (pageDocuments.length < Math.min(pageSize, remaining) || documents.length >= safeMax) break;
