@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
@@ -9,6 +10,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
@@ -197,20 +199,38 @@ export async function unregisterBotWorkerAdmin(): Promise<void> {
   }
 }
 
+// Read private/admin collections in bounded pages. This avoids silently
+// truncating records when a collection grows beyond its first page.
+async function getAllAdminDocs(collectionName: string, monthKey?: string): Promise<DocumentData[]> {
+  const pageSize = 400;
+  const rows: DocumentData[] = [];
+  let cursor: ReturnType<typeof doc> | undefined;
+  while (true) {
+    const constraints = monthKey && monthKey !== 'ALL'
+      ? [where('monthKey', '==', monthKey), orderBy(documentId()), limit(pageSize)]
+      : [orderBy(documentId()), limit(pageSize)];
+    const q = query(
+      collection(db, collectionName),
+      ...constraints,
+      ...(cursor ? [startAfter(cursor)] : [])
+    );
+    const snap = await getDocs(q);
+    rows.push(...snap.docs.map((item) => ({ id: item.id, ...item.data() })));
+    if (snap.size < pageSize) break;
+    cursor = snap.docs[snap.docs.length - 1].ref;
+  }
+  return rows;
+}
+
 // ---------- Admin Reads ----------
 export async function fetchAdminTransactions(monthKey?: string): Promise<Transaction[]> {
   const path = 'transactions';
   try {
-    const q =
-      monthKey && monthKey !== 'ALL'
-        ? query(collection(db, path), where('monthKey', '==', monthKey), limit(500))
-        : query(collection(db, path), limit(1000));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => {
-        const data = d.data();
+    const docs = await getAllAdminDocs(path, monthKey);
+    return docs
+      .map((data) => {
         return {
-          id: d.id,
+          id: String(data.id || ''),
           monthKey: String(data.monthKey || ''),
           date: String(data.date || ''),
           etollNumber: String(data.etollNumber || ''),
@@ -234,13 +254,11 @@ export async function fetchAdminTransactions(monthKey?: string): Promise<Transac
 export async function fetchCards(): Promise<CardRecord[]> {
   const path = 'cards';
   try {
-    const q = query(collection(db, path), limit(200));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => {
-        const data = d.data();
+    const docs = await getAllAdminDocs(path);
+    return docs
+      .map((data) => {
         return {
-          id: d.id,
+          id: String(data.id || ''),
           number: String(data.number || ''),
           label: String(data.label || ''),
           nopol: String(data.nopol || ''),
@@ -258,14 +276,13 @@ export async function fetchCards(): Promise<CardRecord[]> {
 export async function fetchMasterDrivers(): Promise<MasterDriver[]> {
   const path = 'masterDrivers';
   try {
-    const q = query(collection(db, path), limit(200));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({
-        id: d.id,
-        name: String(d.data().name || ''),
-        createdAt: d.data().createdAt,
-        updatedAt: d.data().updatedAt,
+    const docs = await getAllAdminDocs(path);
+    return docs
+      .map((data) => ({
+        id: String(data.id || ''),
+        name: String(data.name || ''),
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, 'id'));
   } catch (error) {
@@ -276,14 +293,13 @@ export async function fetchMasterDrivers(): Promise<MasterDriver[]> {
 export async function fetchMasterVehicles(): Promise<MasterVehicle[]> {
   const path = 'masterVehicles';
   try {
-    const q = query(collection(db, path), limit(200));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({
-        id: d.id,
-        plate: String(d.data().plate || ''),
-        createdAt: d.data().createdAt,
-        updatedAt: d.data().updatedAt,
+    const docs = await getAllAdminDocs(path);
+    return docs
+      .map((data) => ({
+        id: String(data.id || ''),
+        plate: String(data.plate || ''),
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
       }))
       .sort((a, b) => a.plate.localeCompare(b.plate, 'id'));
   } catch (error) {
@@ -294,16 +310,11 @@ export async function fetchMasterVehicles(): Promise<MasterVehicle[]> {
 export async function fetchDepositHistory(monthKey?: string): Promise<DepositEntry[]> {
   const path = 'depositHistory';
   try {
-    const q =
-      monthKey && monthKey !== 'ALL'
-        ? query(collection(db, path), where('monthKey', '==', monthKey), limit(200))
-        : query(collection(db, path), limit(500));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => {
-        const data = d.data();
+    const docs = await getAllAdminDocs(path, monthKey);
+    return docs
+      .map((data) => {
         return {
-          id: d.id,
+          id: String(data.id || ''),
           monthKey: String(data.monthKey || ''),
           date: String(data.date || ''),
           amount: Number(data.amount || 0),
