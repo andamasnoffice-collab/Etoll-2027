@@ -58,8 +58,14 @@ export default {
         return new Response('Payload terlalu besar.', { status: 413 });
       }
       const update = JSON.parse(rawBody);
-      if (!update || typeof update !== 'object' || Array.isArray(update)) {
-        return new Response('Payload Telegram tidak valid.', { status: 400 });
+      if (
+        !update ||
+        typeof update !== 'object' ||
+        Array.isArray(update) ||
+        !Number.isSafeInteger(update.update_id) ||
+        update.update_id < 0
+      ) {
+        return new Response('Payload Telegram tidak valid: update_id wajib berupa integer non-negatif.', { status: 400 });
       }
       ctx.waitUntil(
         handleTelegramUpdateSafe(update, env).catch((err) => {
