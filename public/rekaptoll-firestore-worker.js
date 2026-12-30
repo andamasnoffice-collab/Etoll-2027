@@ -820,7 +820,7 @@ async function handleKasbonPhotoMessage(msg, fileId, env, botToken, geminiApiKey
     const amount = Number(bankData.amount) || 0;
     const date = String(bankData.date || '');
     const ref = String(bankData.referenceId || '').trim();
-    if (bankData.success !== true || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !ref) {
+    if (bankData.success !== true || amount <= 0 || !isCalendarDate(date) || !ref) {
       await editKasbonStatusMessage(
         botToken,
         chatId,
@@ -844,7 +844,7 @@ async function saveDepositTransfer(data, base64Image, env, botToken, chatId, mes
   const monthKey = date.slice(0, 7);
   const amount = Math.max(0, Number(data.amount) || 0);
   const ref = String(data.referenceId || '').trim();
-  if (!ref || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!ref || amount <= 0 || !isCalendarDate(date)) {
     throw new Error('Data deposit tidak valid: tanggal, nominal, atau referensi bank kosong.');
   }
   // Hash the complete bank reference to avoid collisions caused by sanitizing/truncating it.
@@ -1245,7 +1245,7 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
   }
 
   const date = String(session.date || '').trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!isCalendarDate(date)) {
     await editTelegramMessage(botToken, chatId, messageId, '❌ Format tanggal tidak valid (wajib YYYY-MM-DD).');
     return;
   }
@@ -1439,7 +1439,7 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
 // Rebuild saldo berantai untuk bulan target dan semua bulan rekap sesudahnya.
 async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
   const requestedMonth = String(monthKey || '');
-  if (!/^\\d{4}-\\d{2}$/.test(requestedMonth)) {
+  if (!/^\d{4}-\d{2}$/.test(requestedMonth)) {
     throw new Error('Bulan rekap tidak valid.');
   }
 
@@ -1451,7 +1451,7 @@ async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
   const months = new Set([requestedMonth, currentMonth]);
   existingSummaries.forEach((summary) => {
     const key = String(summary.monthKey || '');
-    if (/^\\d{4}-\\d{2}$/.test(key) && key >= requestedMonth && key <= currentMonth) {
+    if (/^\d{4}-\d{2}$/.test(key) && key >= requestedMonth && key <= currentMonth) {
       months.add(key);
     }
   });
