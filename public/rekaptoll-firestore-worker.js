@@ -48,16 +48,27 @@ export default {
     }
 
     try {
-      const update = await request.json();
-      if (update) {
-        ctx.waitUntil(
-          handleTelegramUpdateSafe(update, env).catch((err) => {
-            console.error('Fatal unhandled worker error:', err);
-          })
-        );
+      const declaredLength = Number(request.headers.get('Content-Length') || 0);
+      const maxBodyBytes = 1024 * 1024;
+      if (declaredLength > maxBodyBytes) {
+        return new Response('Payload terlalu besar.', { status: 413 });
       }
+      const rawBody = await request.text();
+      if (new TextEncoder().encode(rawBody).byteLength > maxBodyBytes) {
+        return new Response('Payload terlalu besar.', { status: 413 });
+      }
+      const update = JSON.parse(rawBody);
+      if (!update || typeof update !== 'object' || Array.isArray(update)) {
+        return new Response('Payload Telegram tidak valid.', { status: 400 });
+      }
+      ctx.waitUntil(
+        handleTelegramUpdateSafe(update, env).catch((err) => {
+          console.error('Fatal unhandled worker error:', err);
+        })
+      );
     } catch (err) {
       console.error('Error parsing Telegram update:', err);
+      return new Response('Payload JSON tidak valid.', { status: 400 });
     }
 
     return new Response('OK', { status: 200 });
