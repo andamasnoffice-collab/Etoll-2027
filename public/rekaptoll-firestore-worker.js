@@ -489,10 +489,16 @@ async function fsCommit(env, writes) {
   return res.json();
 }
 
-async function fsQueryByMonth(env, collectionName, monthKey, maxLimit = 500) {
+async function fsQueryByMonth(env, collectionName, monthKey, maxLimit = 5000) {
   const url = `${getFirestoreBaseUrl(env)}:runQuery`;
-  const body = {
-    structuredQuery: {
+  const pageSize = 250;
+  const safeMax = Math.min(Math.max(Number(maxLimit) || 5000, 1), 5000);
+  const documents = [];
+  let lastDocumentName = '';
+
+  while (documents.length < safeMax) {
+    const remaining = safeMax - documents.length;
+    const structuredQuery = {
       from: [{ collectionId: collectionName }],
       where: {
         fieldFilter: {
@@ -501,27 +507,61 @@ async function fsQueryByMonth(env, collectionName, monthKey, maxLimit = 500) {
           value: { stringValue: monthKey },
         },
       },
-      limit: maxLimit,
-    },
-  };
-  const res = await firestoreRequest(env, url, { method: 'POST', body: JSON.stringify(body) });
-  if (!res.ok) {
-    const txt = await res.text();
-    throw new Error(`Firestore QUERY ${collectionName} HTTP ${res.status}: ${txt.slice(0, 180)}`);
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: Math.min(pageSize, remaining),
+      ...(lastDocumentName
+        ? { startAt: { values: [{ referenceValue: lastDocumentName }], before: false } }
+        : {}),
+    };
+    const res = await firestoreRequest(env, url, {
+      method: 'POST',
+      body: JSON.stringify({ structuredQuery }),
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Firestore QUERY ${collectionName} HTTP ${res.status}: ${txt.slice(0, 180)}`);
+    }
+
+    const rows = await res.json();
+    const pageDocuments = rows.filter((row) => row.document).map((row) => row.document);
+    if (pageDocuments.length === 0) break;
+
+    // startAt is inclusive; discard the cursor document returned by the next page.
+    const freshDocuments = lastDocumentName
+      ? pageDocuments.filter((document) => document.name !== lastDocumentName)
+      : pageDocuments;
+    documents.push(...freshDocuments);
+    lastDocumentName = pageDocuments[pageDocuments.length - 1].name;
+
+    if (pageDocuments.length < Math.min(pageSize, remaining) || documents.length >= safeMax) break;
   }
-  const rows = await res.json();
-  return rows.filter((r) => r.document).map((r) => parseFirestoreDoc(r.document));
+
+  return documents.slice(0, safeMax).map((document) => parseFirestoreDoc(document)).filter(Boolean);
 }
 
-async function fsListCollection(env, collectionName, maxLimit = 200) {
-  const url = `${getFirestoreBaseUrl(env)}/${collectionName}?pageSize=${maxLimit}`;
-  const res = await firestoreRequest(env, url, { method: 'GET' });
-  if (!res.ok) {
-    const txt = await res.text();
-    throw new Error(`Firestore LIST ${collectionName} HTTP ${res.status}: ${txt.slice(0, 180)}`);
+async function fsListCollection(env, collectionName, maxLimit = 5000) {
+  const pageSize = 500;
+  const safeMax = Math.min(Math.max(Number(maxLimit) || 5000, 1), 5000);
+  const documents = [];
+  let pageToken = '';
+
+  while (documents.length < safeMax) {
+    const params = new URLSearchParams({ pageSize: String(Math.min(pageSize, safeMax - documents.length)) });
+    if (pageToken) params.set('pageToken', pageToken);
+    const url = `${getFirestoreBaseUrl(env)}/${collectionName}?${params.toString()}`;
+    const res = await firestoreRequest(env, url, { method: 'GET' });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Firestore LIST ${collectionName} HTTP ${res.status}: ${txt.slice(0, 180)}`);
+    }
+    const json = await res.json();
+    const pageDocuments = (json.documents || []).filter(Boolean);
+    documents.push(...pageDocuments);
+    pageToken = String(json.nextPageToken || '');
+    if (!pageToken || pageDocuments.length === 0) break;
   }
-  const json = await res.json();
-  return (json.documents || []).map((d) => parseFirestoreDoc(d)).filter(Boolean);
+
+  return documents.slice(0, safeMax).map((document) => parseFirestoreDoc(document)).filter(Boolean);
 }
 
 // ---------- Bot Sessions (Firestore /botSessions/{chatId}) ----------
@@ -1094,7 +1134,7 @@ async function handlePendingEditInput(msg, session, env, botToken) {
 // ---------- Master Cards Lookup & Register ----------
 async function findRegisteredCard(env, cardNumber) {
   const cleanNumber = String(cardNumber || '').replace(/\D/g, '');
-  const cards = await fsListCollection(env, 'cards', 200);
+  const cards = await fsListCollection(env, 'cards', 5000);
   const match = cards.find((c) => String(c.number || '').replace(/\D/g, '') === cleanNumber);
   return { registered: Boolean(match), card: match || null, cards };
 }
@@ -1341,8 +1381,8 @@ async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
   const prevMonthKey = getPreviousMonthKey(monthKey);
   const [prevSummary, txs, deposits, cards] = await Promise.all([
     fsGetDoc(env, 'monthlySummaries', prevMonthKey),
-    fsQueryByMonth(env, 'transactions', monthKey, 500),
-    fsQueryByMonth(env, 'depositHistory', monthKey, 200),
+    fsQueryByMonth(env, 'transactions', monthKey, 5000),
+    fsQueryByMonth(env, 'depositHistory', monthKey, 5000),
     preloadedCards ? Promise.resolve(preloadedCards) : fsListCollection(env, 'cards', 200),
   ]);
 
