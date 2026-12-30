@@ -898,7 +898,14 @@ async function saveDepositTransfer(data, base64Image, env, botToken, chatId, mes
     },
   ]);
 
-  const summary = await recalculateMonthSummary(env, monthKey);
+  let summary = null;
+  let summaryError = '';
+  try {
+    summary = await recalculateMonthSummary(env, monthKey);
+  } catch (err) {
+    console.error('Deposit summary recalc failed:', err);
+    summaryError = formatErrorReason(err);
+  }
 
   let feedback =
     `✅ *DEPOSIT KASBON BERHASIL DICATAT!*\n\n` +
@@ -906,8 +913,10 @@ async function saveDepositTransfer(data, base64Image, env, botToken, chatId, mes
     `📅 Tanggal: ${date}\n` +
     `🏦 Rekening tujuan: ${data.recipientBank || 'BRI'} ${data.recipientAccount || ''}\n` +
     `🧾 No. Referensi: ${ref}\n\n` +
-    `📊 Total deposit ${monthKey}: *Rp ${summary.depositTotal.toLocaleString('id-ID')}*\n` +
-    `💼 Saldo kasbon akhir: *Rp ${summary.closingBalance.toLocaleString('id-ID')}*\n`;
+    (summary
+      ? `📊 Total deposit ${monthKey}: *Rp ${summary.depositTotal.toLocaleString('id-ID')}*\n` +
+        `💼 Saldo kasbon akhir: *Rp ${summary.closingBalance.toLocaleString('id-ID')}*\n`
+      : `⚠️ Deposit sudah tersimpan, tetapi rekap saldo gagal diperbarui (${summaryError}).\nJangan kirim ulang transfer ini; admin perlu memperbarui rekap.\n`);
 
   feedback += driveUrl
     ? `📁 Bukti Drive: [Buka File di Google Drive](${driveUrl})\n`
@@ -1379,7 +1388,7 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
     }
   } catch (err) {
     console.error('Summary recalc failed:', err);
-    summary = { spendingTotal: amount, transactionCount: 1, closingBalance: 0 };
+    summary = null;
   }
 
   let successText =
@@ -1396,13 +1405,19 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
     successText += `⚠️ *Google Drive Gagal:* (${driveErrorMsg})\n`;
   }
 
-  successText +=
-    `\n━━━━━━━━━━━━━━━━━━━━\n` +
-    `📊 *REKAP BULAN ${monthKey}:*\n` +
-    `💳 *Kartu (${rawEtoll.slice(-4)}):* *Rp ${cardTotal.toLocaleString('id-ID')}* (${cardCount}x)\n` +
-    `🌐 *Total Bulan Ini:* *Rp ${summary.spendingTotal.toLocaleString('id-ID')}* (${summary.transactionCount}x)\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n\n` +
-    `Tersinkron ke Dashboard Admin & Mode Tamu (data tersamar)!`;
+  if (summary) {
+    successText +=
+      `\n━━━━━━━━━━━━━━━━━━━━\n` +
+      `📊 *REKAP BULAN ${monthKey}:*\n` +
+      `💳 *Kartu (${rawEtoll.slice(-4)}):* *Rp ${cardTotal.toLocaleString('id-ID')}* (${cardCount}x)\n` +
+      `🌐 *Total Bulan Ini:* *Rp ${summary.spendingTotal.toLocaleString('id-ID')}* (${summary.transactionCount}x)\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `Tersinkron ke Dashboard Admin & Mode Tamu (data tersamar)!`;
+  } else {
+    successText +=
+      `\n⚠️ Transaksi sudah tersimpan di database, tetapi rekap bulanan gagal diperbarui.\n` +
+      `Jangan kirim ulang struk ini. Admin perlu menjalankan pembaruan rekap.`;
+  }
 
   await logBotEvent(env, 'tx_saved', `Transaksi Rp ${amount.toLocaleString('id-ID')} · ${bank} (${monthKey})`, 'received').catch(() => {});
   await deletePendingSession(env, chatId);
