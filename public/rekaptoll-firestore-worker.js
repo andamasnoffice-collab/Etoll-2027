@@ -848,7 +848,7 @@ async function saveDepositTransfer(data, base64Image, env, botToken, chatId, mes
     throw new Error('Data deposit tidak valid: tanggal, nominal bulat, atau referensi bank tidak valid.');
   }
   // Hash the complete bank reference to avoid collisions caused by sanitizing/truncating it.
-  const safeRef = (await sha256Hex(ref)).slice(0, 40);
+  const safeRef = await sha256Hex(ref);
   const depositId = toSafeDocId('bank', safeRef);
 
   const existing = await fsGetDoc(env, 'depositHistory', depositId);
@@ -1280,7 +1280,7 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
   }
 
   const invoiceHash = await sha256Hex(invoiceClean);
-  const indexId = toSafeDocId('inv', `${monthKey}_${invoiceHash.slice(0, 24)}`);
+  const indexId = toSafeDocId('inv', `${monthKey}_${invoiceHash}`);
   const existingIdx = await fsGetDoc(env, 'invoiceIndex', indexId);
   if (existingIdx) {
     await editTelegramMessage(
