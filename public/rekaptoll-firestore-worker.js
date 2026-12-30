@@ -801,7 +801,11 @@ async function saveDepositTransfer(data, base64Image, env, botToken, chatId, mes
   const monthKey = date.slice(0, 7);
   const amount = Math.max(0, Number(data.amount) || 0);
   const ref = String(data.referenceId || '').trim();
-  const safeRef = ref.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 70);
+  if (!ref || amount <= 0 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) {
+    throw new Error('Data deposit tidak valid: tanggal, nominal, atau referensi bank kosong.');
+  }
+  // Hash the complete bank reference to avoid collisions caused by sanitizing/truncating it.
+  const safeRef = (await sha256Hex(ref)).slice(0, 40);
   const depositId = toSafeDocId('bank', safeRef);
 
   const existing = await fsGetDoc(env, 'depositHistory', depositId);
@@ -1380,7 +1384,7 @@ async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
     fsGetDoc(env, 'monthlySummaries', prevMonthKey),
     fsQueryByMonth(env, 'transactions', monthKey, 5000),
     fsQueryByMonth(env, 'depositHistory', monthKey, 5000),
-    preloadedCards ? Promise.resolve(preloadedCards) : fsListCollection(env, 'cards', 200),
+    preloadedCards ? Promise.resolve(preloadedCards) : fsListCollection(env, 'cards', 5000),
   ]);
 
   const cardMap = new Map();
