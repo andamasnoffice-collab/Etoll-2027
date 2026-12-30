@@ -1409,7 +1409,36 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
   await editTelegramMessage(botToken, chatId, messageId, successText);
 }
 
+// Rebuild saldo berantai untuk bulan target dan semua bulan rekap sesudahnya.
 async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
+  const requestedMonth = String(monthKey || '');
+  if (!/^\\d{4}-\\d{2}$/.test(requestedMonth)) {
+    throw new Error('Bulan rekap tidak valid.');
+  }
+
+  const [existingSummaries, cards] = await Promise.all([
+    fsListCollection(env, 'monthlySummaries', 5000),
+    preloadedCards ? Promise.resolve(preloadedCards) : fsListCollection(env, 'cards', 5000),
+  ]);
+  const currentMonth = getJakartaCurrentDate().slice(0, 7);
+  const months = new Set([requestedMonth, currentMonth]);
+  existingSummaries.forEach((summary) => {
+    const key = String(summary.monthKey || '');
+    if (/^\\d{4}-\\d{2}$/.test(key) && key >= requestedMonth && key <= currentMonth) {
+      months.add(key);
+    }
+  });
+
+  const orderedMonths = [...months].filter((key) => key >= requestedMonth && key <= currentMonth).sort();
+  let result = null;
+  for (const key of orderedMonths) {
+    result = await recalculateSingleMonthSummary(env, key, cards);
+  }
+  if (!result) throw new Error('Tidak ada bulan yang dapat dihitung ulang.');
+  return result;
+}
+
+async function recalculateSingleMonthSummary(env, monthKey, preloadedCards = null) {
   const prevMonthKey = getPreviousMonthKey(monthKey);
   const [prevSummary, txs, deposits, cards] = await Promise.all([
     fsGetDoc(env, 'monthlySummaries', prevMonthKey),
