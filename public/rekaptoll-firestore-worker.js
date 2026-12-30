@@ -530,7 +530,35 @@ async function fsQueryByMonth(env, collectionName, monthKey, maxLimit = 5000) {
     documents.push(...pageDocuments);
     lastDocumentName = pageDocuments[pageDocuments.length - 1].name;
 
-    if (pageDocuments.length < Math.min(pageSize, remaining) || documents.length >= safeMax) break;
+    if (pageDocuments.length < Math.min(pageSize, remaining)) break;
+    if (documents.length >= safeMax) {
+      const probeQuery = {
+        from: [{ collectionId: collectionName }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'monthKey' },
+            op: 'EQUAL',
+            value: { stringValue: monthKey },
+          },
+        },
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+        limit: 1,
+        startAt: { values: [{ referenceValue: lastDocumentName }], before: false },
+      };
+      const probeRes = await firestoreRequest(env, url, {
+        method: 'POST',
+        body: JSON.stringify({ structuredQuery: probeQuery }),
+      });
+      if (!probeRes.ok) {
+        const txt = await probeRes.text();
+        throw new Error(`Firestore QUERY probe ${collectionName} HTTP ${probeRes.status}: ${txt.slice(0, 180)}`);
+      }
+      const probeRows = await probeRes.json();
+      if (probeRows.some((row) => row.document)) {
+        throw new Error(`Koleksi ${collectionName} bulan ${monthKey} melebihi batas aman ${safeMax}; rekap dibatalkan agar tidak memakai data parsial.`);
+      }
+      break;
+    }
   }
 
   return documents.slice(0, safeMax).map((document) => parseFirestoreDoc(document)).filter(Boolean);
@@ -556,6 +584,9 @@ async function fsListCollection(env, collectionName, maxLimit = 5000) {
     documents.push(...pageDocuments);
     pageToken = String(json.nextPageToken || '');
     if (!pageToken || pageDocuments.length === 0) break;
+    if (documents.length >= safeMax) {
+      throw new Error(`Koleksi ${collectionName} melebihi batas aman ${safeMax}; proses dibatalkan agar tidak memakai data parsial.`);
+    }
   }
 
   return documents.slice(0, safeMax).map((document) => parseFirestoreDoc(document)).filter(Boolean);
@@ -801,7 +832,7 @@ async function saveDepositTransfer(data, base64Image, env, botToken, chatId, mes
   const monthKey = date.slice(0, 7);
   const amount = Math.max(0, Number(data.amount) || 0);
   const ref = String(data.referenceId || '').trim();
-  if (!ref || amount <= 0 || !/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) {
+  if (!ref || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     throw new Error('Data deposit tidak valid: tanggal, nominal, atau referensi bank kosong.');
   }
   // Hash the complete bank reference to avoid collisions caused by sanitizing/truncating it.
