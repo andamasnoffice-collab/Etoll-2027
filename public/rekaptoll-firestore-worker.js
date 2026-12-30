@@ -1321,7 +1321,8 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
   const bank = cleanStr(matchedCard?.bank || bankInfo.bank, 40);
   const formattedEtoll = formatCardNumber(rawEtoll);
   const maskedCard = maskCardNumber(rawEtoll);
-  const txId = toSafeDocId('tx', `${monthKey}_${invoiceClean.slice(0, 48)}_${rawEtoll.slice(-4)}`);
+  // Use the full invoice hash so different long invoice numbers cannot collide after truncation.
+  const txId = toSafeDocId('tx', `${monthKey}_${invoiceHash}_${rawEtoll.slice(-4)}`);
 
   try {
     await fsCommit(env, [
