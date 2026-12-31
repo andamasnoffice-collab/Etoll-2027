@@ -318,7 +318,7 @@ async function sha256Hex(value) {
 let firebaseTokenCache = { token: null, expiresAt: 0 };
 
 function getFirebaseConfig(env) {
-  const projectId = String(env.FIREBASE_PROJECT_ID || 'intense-sign-hm2sj').trim();
+  const projectId = String(env.FIREBASE_PROJECT_ID || 'etoll-2027-production').trim();
   const databaseId = String(
     env.FIRESTORE_DATABASE_ID || '(default)'
   ).trim();
