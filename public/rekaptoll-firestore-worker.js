@@ -852,6 +852,10 @@ async function handleTelegramUpdate(update, env, botToken, chatId) {
   const fileId = getPhotoFileId(msg);
   if (fileId) {
     const activeSession = await getPendingSession(env, chatId);
+    if (activeSession?.isSaving === true) {
+      await sendTelegramMessage(botToken, chatId, '⏳ Transaksi sebelumnya masih disimpan. Tunggu hingga selesai sebelum mengirim bukti baru.');
+      return;
+    }
     if (activeSession?.awaitingKasbon === true) {
       await handleKasbonPhotoMessage(msg, fileId, env, botToken, geminiApiKeys);
     } else {
@@ -862,6 +866,10 @@ async function handleTelegramUpdate(update, env, botToken, chatId) {
 
   if (textMsg) {
     const session = await getPendingSession(env, chatId);
+    if (session?.isSaving === true) {
+      await sendTelegramMessage(botToken, chatId, '⏳ Transaksi sebelumnya masih disimpan. Tunggu hingga selesai.');
+      return;
+    }
     if (session && session.awaitingAction) {
       await handlePendingEditInput(msg, session, env, botToken);
       return;
@@ -1198,6 +1206,11 @@ async function handleCallbackQuery(callbackQuery, env, botToken) {
       chatId,
       '⚠️ *Sesi konfirmasi telah kadaluarsa atau sudah diproses.* Silakan kirim ulang foto struk Anda.'
     );
+    return;
+  }
+
+  if (session.isSaving === true && data !== 'confirm_save') {
+    await sendTelegramMessage(botToken, chatId, '⏳ *Transaksi sedang disimpan.* Perubahan sesi sementara dikunci.');
     return;
   }
 
