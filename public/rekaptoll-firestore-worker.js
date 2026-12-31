@@ -320,7 +320,7 @@ let firebaseTokenCache = { token: null, expiresAt: 0 };
 function getFirebaseConfig(env) {
   const projectId = String(env.FIREBASE_PROJECT_ID || 'intense-sign-hm2sj').trim();
   const databaseId = String(
-    env.FIRESTORE_DATABASE_ID || 'ai-studio-a8786249-98d6-4637-9e8e-8007a90b522a'
+    env.FIRESTORE_DATABASE_ID || '(default)'
   ).trim();
   if (!projectId || !databaseId) {
     throw new Error('FIREBASE_PROJECT_ID dan FIRESTORE_DATABASE_ID wajib diisi.');
