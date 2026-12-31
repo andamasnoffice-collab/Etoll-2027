@@ -50,3 +50,16 @@ assert.match(worker, /!Number\.isSafeInteger\(amount\) \|\| amount <= 0/);
 
 console.log('Telegram sender authorization and payload validation: PASS');
 
+const lockFlow = section(worker, 'async function acquirePendingSessionSaveLock', 'async function savePendingSession');
+assert.match(lockFlow, /currentDocument:\s*\{\s*updateTime:\s*current\.updateTime\s*\}/);
+assert.match(lockFlow, /if \(current\.data\.isSaving === true\)/);
+assert.match(lockFlow, /isSaving:\s*true/);
+assert.match(lockFlow, /async function releasePendingSessionSaveLock/);
+assert.match(lockFlow, /isSaving:\s*false/);
+
+const callbackFlow = section(worker, 'async function handleCallbackQuery', 'async function handlePendingEditInput');
+assert.match(callbackFlow, /acquirePendingSessionSaveLock\(env, chatId\)/);
+assert.match(callbackFlow, /releasePendingSessionSaveLock\(env, chatId\)/);
+assert.match(callbackFlow, /session\.isSaving === true && data !== 'confirm_save'/);
+
+console.log('Atomic Firestore session lock and concurrent-edit guards: PASS');
