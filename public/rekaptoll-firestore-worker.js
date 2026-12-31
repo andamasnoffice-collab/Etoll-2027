@@ -1575,7 +1575,7 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
 async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
   const requestedMonth = String(monthKey ?? '').trim();
   // Normalize accidental whitespace and reject impossible month values.
-  if (!/^(?:19|20|21)\\d{2}-(?:0[1-9]|1[0-2])$/.test(requestedMonth)) {
+  if (!/^(?:19|20|21)\d{2}-(?:0[1-9]|1[0-2])$/.test(requestedMonth)) {
     throw new Error(`Bulan rekap tidak valid: ${JSON.stringify(requestedMonth)}.`);
   }
 
