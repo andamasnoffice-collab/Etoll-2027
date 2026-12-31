@@ -1534,7 +1534,7 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
       cardCount = driverEntry.count;
     }
   } catch (err) {
-    console.error('Summary recalc failed:', err);
+    console.error('Summary recalc failed:', { message: String(err?.message || err), stack: String(err?.stack || '').slice(0, 2400), monthKey, projectId: env.FIREBASE_PROJECT_ID || 'etoll-2027-production', databaseId: env.FIRESTORE_DATABASE_ID || '(default)' });
     summary = null;
   }
 
