@@ -1573,7 +1573,7 @@ async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
   }
 
   const [existingSummaries, cards] = await Promise.all([
-    fsListCollection(env, 'monthlySummaries', 5000),
+    fsListCollection(env, 'monthlySummaries', 36), // Selaras dengan batas list 36 dokumen pada Firestore Rules.
     preloadedCards ? Promise.resolve(preloadedCards) : fsListCollection(env, 'cards', 5000),
   ]);
   const currentMonth = getJakartaCurrentDate().slice(0, 7);
