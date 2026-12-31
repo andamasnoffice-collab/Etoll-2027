@@ -309,6 +309,12 @@ function getPreviousMonthKey(monthKey) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+function getNextMonthKey(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
 async function sha256Hex(value) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(value)));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -1568,19 +1574,36 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
 // Rebuild saldo berantai untuk bulan target dan semua bulan rekap sesudahnya.
 async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
   const requestedMonth = String(monthKey || '');
-  if (!/^\d{4}-\d{2}$/.test(requestedMonth)) {
+  if (!/^\\d{4}-\\d{2}$/.test(requestedMonth)) {
     throw new Error('Bulan rekap tidak valid.');
   }
 
+  const currentMonth = getJakartaCurrentDate().slice(0, 7);
+  if (requestedMonth > currentMonth) {
+    throw new Error('Bulan rekap tidak boleh melewati bulan berjalan.');
+  }
+
+  // Read known month document IDs directly. The REST collection-list endpoint
+  // does not reliably map pageSize to Rules request.query.limit, so avoid LIST
+  // here and use document GETs permitted by monthlySummaries/{monthKey}.
+  const monthKeys = [];
+  let cursor = requestedMonth;
+  while (cursor <= currentMonth && monthKeys.length < 36) {
+    monthKeys.push(cursor);
+    cursor = getNextMonthKey(cursor);
+  }
+  if (cursor <= currentMonth) {
+    throw new Error('Rentang pembaruan rekap melebihi 36 bulan. Jalankan pembaruan per rentang yang lebih kecil.');
+  }
+
   const [existingSummaries, cards] = await Promise.all([
-    fsListCollection(env, 'monthlySummaries', 36), // Selaras dengan batas list 36 dokumen pada Firestore Rules.
+    Promise.all(monthKeys.map((key) => fsGetDoc(env, 'monthlySummaries', key))),
     preloadedCards ? Promise.resolve(preloadedCards) : fsListCollection(env, 'cards', 5000),
   ]);
-  const currentMonth = getJakartaCurrentDate().slice(0, 7);
   const months = new Set([requestedMonth, currentMonth]);
   existingSummaries.forEach((summary) => {
-    const key = String(summary.monthKey || '');
-    if (/^\d{4}-\d{2}$/.test(key) && key >= requestedMonth && key <= currentMonth) {
+    const key = String(summary?.monthKey || '');
+    if (/^\\d{4}-\\d{2}$/.test(key) && key >= requestedMonth && key <= currentMonth) {
       months.add(key);
     }
   });
