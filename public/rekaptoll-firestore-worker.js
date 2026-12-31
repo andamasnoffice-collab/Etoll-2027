@@ -487,7 +487,7 @@ async function firestoreRequest(env, url, options = {}) {
   return fetchWithTimeout(url, { ...options, headers }, FETCH_TIMEOUTS.firebase);
 }
 
-async function fsGetDoc(env, collectionName, docId) {
+async function fsGetDocWithMetadata(env, collectionName, docId) {
   const url = `${getFirestoreBaseUrl(env)}/${collectionName}/${encodeURIComponent(docId)}`;
   const res = await firestoreRequest(env, url, { method: 'GET' });
   if (res.status === 404) return null;
@@ -495,7 +495,13 @@ async function fsGetDoc(env, collectionName, docId) {
     const txt = await res.text();
     throw new Error(`Firestore GET ${collectionName}/${docId} HTTP ${res.status}: ${txt.slice(0, 180)}`);
   }
-  return parseFirestoreDoc(await res.json());
+  const document = await res.json();
+  return { data: parseFirestoreDoc(document), updateTime: document.updateTime || '' };
+}
+
+async function fsGetDoc(env, collectionName, docId) {
+  const result = await fsGetDocWithMetadata(env, collectionName, docId);
+  return result?.data || null;
 }
 
 async function fsDeleteDoc(env, collectionName, docId) {
@@ -625,6 +631,80 @@ async function fsListCollection(env, collectionName, maxLimit = 5000) {
 // ---------- Bot Sessions (Firestore /botSessions/{chatId}) ----------
 async function getPendingSession(env, chatId) {
   return fsGetDoc(env, 'botSessions', String(chatId));
+}
+
+async function acquirePendingSessionSaveLock(env, chatId) {
+  const id = String(chatId);
+  const current = await fsGetDocWithMetadata(env, 'botSessions', id);
+  if (!current?.data) return { acquired: false, session: null };
+  if (!current.updateTime) throw new Error('Firestore tidak mengembalikan updateTime untuk sesi bot; penguncian dibatalkan.');
+  if (current.data.isSaving === true) return { acquired: false, session: current.data };
+
+  const session = current.data;
+  const fields = toFirestoreFields({
+    chatId: id,
+    awaitingKasbon: Boolean(session.awaitingKasbon),
+    awaitingAction: cleanStr(session.awaitingAction || '', 32),
+    isSaving: true,
+    etollNumber: cleanStr(session.etollNumber || '', 24),
+    merchant: cleanStr(session.merchant || '', 150),
+    amount: Math.max(0, Number(session.amount) || 0),
+    invoiceNumber: cleanStr(session.invoiceNumber || '', 120),
+    date: cleanStr(session.date || '', 10),
+    fileId: cleanStr(session.fileId || '', 256),
+    messageId: Number(session.messageId) || 0,
+  });
+  try {
+    await fsCommit(env, [{
+      update: {
+        name: getDocResourceName(env, 'botSessions', id),
+        fields,
+      },
+      currentDocument: { updateTime: current.updateTime },
+      updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+    }]);
+    return { acquired: true, session: { ...session, isSaving: true } };
+  } catch (err) {
+    const message = String(err?.message || err);
+    if (/HTTP 409|HTTP 400|FAILED_PRECONDITION|ABORTED/i.test(message)) {
+      return { acquired: false, session: null };
+    }
+    throw err;
+  }
+}
+
+async function releasePendingSessionSaveLock(env, chatId) {
+  const id = String(chatId);
+  const current = await fsGetDocWithMetadata(env, 'botSessions', id);
+  if (!current?.data || current.data.isSaving !== true || !current.updateTime) return false;
+  const session = current.data;
+  const fields = toFirestoreFields({
+    chatId: id,
+    awaitingKasbon: Boolean(session.awaitingKasbon),
+    awaitingAction: cleanStr(session.awaitingAction || '', 32),
+    isSaving: false,
+    etollNumber: cleanStr(session.etollNumber || '', 24),
+    merchant: cleanStr(session.merchant || '', 150),
+    amount: Math.max(0, Number(session.amount) || 0),
+    invoiceNumber: cleanStr(session.invoiceNumber || '', 120),
+    date: cleanStr(session.date || '', 10),
+    fileId: cleanStr(session.fileId || '', 256),
+    messageId: Number(session.messageId) || 0,
+  });
+  try {
+    await fsCommit(env, [{
+      update: {
+        name: getDocResourceName(env, 'botSessions', id),
+        fields,
+      },
+      currentDocument: { updateTime: current.updateTime },
+      updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+    }]);
+    return true;
+  } catch (err) {
+    if (/HTTP 409|HTTP 400|FAILED_PRECONDITION|ABORTED/i.test(String(err?.message || err))) return false;
+    throw err;
+  }
 }
 
 async function savePendingSession(env, chatId, partial) {
@@ -1128,20 +1208,17 @@ async function handleCallbackQuery(callbackQuery, env, botToken) {
   }
 
   if (data === 'confirm_save') {
-    if (session.isSaving === true) {
-      await sendTelegramMessage(botToken, chatId, '⏳ *Transaksi sedang disimpan.* Mohon tunggu sebentar...');
+    const lock = await acquirePendingSessionSaveLock(env, chatId);
+    if (!lock.acquired) {
+      await sendTelegramMessage(botToken, chatId, '⏳ *Transaksi sedang diproses atau sesi berubah.* Mohon tunggu, lalu periksa status transaksi sebelum mencoba lagi.');
       return;
     }
-    session.isSaving = true;
-    await savePendingSession(env, chatId, session);
     try {
-      await processFinalSave(session, env, botToken, chatId, messageId);
+      await processFinalSave(lock.session, env, botToken, chatId, messageId);
     } finally {
-      const stillExists = await getPendingSession(env, chatId).catch(() => null);
-      if (stillExists && stillExists.isSaving) {
-        stillExists.isSaving = false;
-        await savePendingSession(env, chatId, stillExists).catch(() => {});
-      }
+      await releasePendingSessionSaveLock(env, chatId).catch((err) => {
+        console.error('Gagal melepas lock sesi bot:', err);
+      });
     }
     return;
   }
