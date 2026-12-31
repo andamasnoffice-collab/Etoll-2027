@@ -63,3 +63,11 @@ assert.match(callbackFlow, /releasePendingSessionSaveLock\(env, chatId\)/);
 assert.match(callbackFlow, /session\.isSaving === true && data !== 'confirm_save'/);
 
 console.log('Atomic Firestore session lock and concurrent-edit guards: PASS');
+
+// Monthly summary rebuild must normalize the month key and avoid LIST on summaries.
+const summaryFlow = section(worker, 'async function recalculateMonthSummary', 'async function recalculateSingleMonthSummary');
+assert.match(summaryFlow, /String\(monthKey \?\? ''\)\.trim\(\)/);
+assert.match(summaryFlow, /0\[1-9\]\|1\[0-2\]/);
+assert.doesNotMatch(summaryFlow, /fsListCollection\(env,\s*'monthlySummaries'/);
+assert.match(summaryFlow, /fsGetDoc\(env,\s*'monthlySummaries'/);
+console.log('Monthly summary month-key and bounded reads: PASS');
