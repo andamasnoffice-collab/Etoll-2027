@@ -5,6 +5,7 @@
 // Variabel Lingkungan & Secrets yang wajib diatur di Cloudflare Worker:
 // - TELEGRAM_BOT_TOKEN          (Secret)
 // - TELEGRAM_WEBHOOK_SECRET     (Secret)
+// - TELEGRAM_ALLOWED_USER_ID    (Variable: numeric Telegram user ID tunggal yang boleh memakai bot)
 // - GEMINI_API_KEY              (Secret, boleh dipisah koma atau GEMINI_API_KEY_1..5)
 // - FIREBASE_SERVICE_ACCOUNT_JSON (Secret, JSON Service Account milik project Firebase Anda)
 // - FIREBASE_WEB_API_KEY        (Variable)
@@ -48,16 +49,33 @@ export default {
     }
 
     try {
-      const update = await request.json();
-      if (update) {
-        ctx.waitUntil(
-          handleTelegramUpdateSafe(update, env).catch((err) => {
-            console.error('Fatal unhandled worker error:', err);
-          })
-        );
+      const declaredLength = Number(request.headers.get('Content-Length') || 0);
+      const maxBodyBytes = 1024 * 1024;
+      if (declaredLength > maxBodyBytes) {
+        return new Response('Payload terlalu besar.', { status: 413 });
       }
+      const rawBody = await request.text();
+      if (new TextEncoder().encode(rawBody).byteLength > maxBodyBytes) {
+        return new Response('Payload terlalu besar.', { status: 413 });
+      }
+      const update = JSON.parse(rawBody);
+      if (
+        !update ||
+        typeof update !== 'object' ||
+        Array.isArray(update) ||
+        !Number.isSafeInteger(update.update_id) ||
+        update.update_id < 0
+      ) {
+        return new Response('Payload Telegram tidak valid: update_id wajib berupa integer non-negatif.', { status: 400 });
+      }
+      ctx.waitUntil(
+        handleTelegramUpdateSafe(update, env).catch((err) => {
+          console.error('Fatal unhandled worker error:', err);
+        })
+      );
     } catch (err) {
       console.error('Error parsing Telegram update:', err);
+      return new Response('Payload JSON tidak valid.', { status: 400 });
     }
 
     return new Response('OK', { status: 200 });
@@ -260,6 +278,18 @@ function detectBankFromCardNumber(cardNumber, fallbackText = '') {
   return { bank: 'BCA', label: 'BCA Flazz' };
 }
 
+function isCalendarDate(value) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day;
+}
+
 function getJakartaCurrentDate(now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',
@@ -457,7 +487,7 @@ async function firestoreRequest(env, url, options = {}) {
   return fetchWithTimeout(url, { ...options, headers }, FETCH_TIMEOUTS.firebase);
 }
 
-async function fsGetDoc(env, collectionName, docId) {
+async function fsGetDocWithMetadata(env, collectionName, docId) {
   const url = `${getFirestoreBaseUrl(env)}/${collectionName}/${encodeURIComponent(docId)}`;
   const res = await firestoreRequest(env, url, { method: 'GET' });
   if (res.status === 404) return null;
@@ -465,7 +495,13 @@ async function fsGetDoc(env, collectionName, docId) {
     const txt = await res.text();
     throw new Error(`Firestore GET ${collectionName}/${docId} HTTP ${res.status}: ${txt.slice(0, 180)}`);
   }
-  return parseFirestoreDoc(await res.json());
+  const document = await res.json();
+  return { data: parseFirestoreDoc(document), updateTime: document.updateTime || '' };
+}
+
+async function fsGetDoc(env, collectionName, docId) {
+  const result = await fsGetDocWithMetadata(env, collectionName, docId);
+  return result?.data || null;
 }
 
 async function fsDeleteDoc(env, collectionName, docId) {
@@ -489,10 +525,16 @@ async function fsCommit(env, writes) {
   return res.json();
 }
 
-async function fsQueryByMonth(env, collectionName, monthKey, maxLimit = 500) {
+async function fsQueryByMonth(env, collectionName, monthKey, maxLimit = 5000) {
   const url = `${getFirestoreBaseUrl(env)}:runQuery`;
-  const body = {
-    structuredQuery: {
+  const pageSize = 250;
+  const safeMax = Math.min(Math.max(Number(maxLimit) || 5000, 1), 5000);
+  const documents = [];
+  let lastDocumentName = '';
+
+  while (documents.length < safeMax) {
+    const remaining = safeMax - documents.length;
+    const structuredQuery = {
       from: [{ collectionId: collectionName }],
       where: {
         fieldFilter: {
@@ -501,32 +543,168 @@ async function fsQueryByMonth(env, collectionName, monthKey, maxLimit = 500) {
           value: { stringValue: monthKey },
         },
       },
-      limit: maxLimit,
-    },
-  };
-  const res = await firestoreRequest(env, url, { method: 'POST', body: JSON.stringify(body) });
-  if (!res.ok) {
-    const txt = await res.text();
-    throw new Error(`Firestore QUERY ${collectionName} HTTP ${res.status}: ${txt.slice(0, 180)}`);
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: Math.min(pageSize, remaining),
+      ...(lastDocumentName
+        ? { startAt: { values: [{ referenceValue: lastDocumentName }], before: false } }
+        : {}),
+    };
+    const res = await firestoreRequest(env, url, {
+      method: 'POST',
+      body: JSON.stringify({ structuredQuery }),
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Firestore QUERY ${collectionName} HTTP ${res.status}: ${txt.slice(0, 180)}`);
+    }
+
+    const rows = await res.json();
+    const pageDocuments = rows.filter((row) => row.document).map((row) => row.document);
+    if (pageDocuments.length === 0) break;
+
+    // before:false makes the cursor exclusive (startAfter), so no row is repeated.
+    documents.push(...pageDocuments);
+    lastDocumentName = pageDocuments[pageDocuments.length - 1].name;
+
+    if (pageDocuments.length < Math.min(pageSize, remaining)) break;
+    if (documents.length >= safeMax) {
+      const probeQuery = {
+        from: [{ collectionId: collectionName }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'monthKey' },
+            op: 'EQUAL',
+            value: { stringValue: monthKey },
+          },
+        },
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+        limit: 1,
+        startAt: { values: [{ referenceValue: lastDocumentName }], before: false },
+      };
+      const probeRes = await firestoreRequest(env, url, {
+        method: 'POST',
+        body: JSON.stringify({ structuredQuery: probeQuery }),
+      });
+      if (!probeRes.ok) {
+        const txt = await probeRes.text();
+        throw new Error(`Firestore QUERY probe ${collectionName} HTTP ${probeRes.status}: ${txt.slice(0, 180)}`);
+      }
+      const probeRows = await probeRes.json();
+      if (probeRows.some((row) => row.document)) {
+        throw new Error(`Koleksi ${collectionName} bulan ${monthKey} melebihi batas aman ${safeMax}; rekap dibatalkan agar tidak memakai data parsial.`);
+      }
+      break;
+    }
   }
-  const rows = await res.json();
-  return rows.filter((r) => r.document).map((r) => parseFirestoreDoc(r.document));
+
+  return documents.slice(0, safeMax).map((document) => parseFirestoreDoc(document)).filter(Boolean);
 }
 
-async function fsListCollection(env, collectionName, maxLimit = 200) {
-  const url = `${getFirestoreBaseUrl(env)}/${collectionName}?pageSize=${maxLimit}`;
-  const res = await firestoreRequest(env, url, { method: 'GET' });
-  if (!res.ok) {
-    const txt = await res.text();
-    throw new Error(`Firestore LIST ${collectionName} HTTP ${res.status}: ${txt.slice(0, 180)}`);
+async function fsListCollection(env, collectionName, maxLimit = 5000) {
+  const pageSize = 500;
+  const safeMax = Math.min(Math.max(Number(maxLimit) || 5000, 1), 5000);
+  const documents = [];
+  let pageToken = '';
+
+  while (documents.length < safeMax) {
+    const params = new URLSearchParams({ pageSize: String(Math.min(pageSize, safeMax - documents.length)) });
+    if (pageToken) params.set('pageToken', pageToken);
+    const url = `${getFirestoreBaseUrl(env)}/${collectionName}?${params.toString()}`;
+    const res = await firestoreRequest(env, url, { method: 'GET' });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Firestore LIST ${collectionName} HTTP ${res.status}: ${txt.slice(0, 180)}`);
+    }
+    const json = await res.json();
+    const pageDocuments = (json.documents || []).filter(Boolean);
+    documents.push(...pageDocuments);
+    pageToken = String(json.nextPageToken || '');
+    if (!pageToken || pageDocuments.length === 0) break;
+    if (documents.length >= safeMax) {
+      throw new Error(`Koleksi ${collectionName} melebihi batas aman ${safeMax}; proses dibatalkan agar tidak memakai data parsial.`);
+    }
   }
-  const json = await res.json();
-  return (json.documents || []).map((d) => parseFirestoreDoc(d)).filter(Boolean);
+
+  return documents.slice(0, safeMax).map((document) => parseFirestoreDoc(document)).filter(Boolean);
 }
 
 // ---------- Bot Sessions (Firestore /botSessions/{chatId}) ----------
 async function getPendingSession(env, chatId) {
   return fsGetDoc(env, 'botSessions', String(chatId));
+}
+
+async function acquirePendingSessionSaveLock(env, chatId) {
+  const id = String(chatId);
+  const current = await fsGetDocWithMetadata(env, 'botSessions', id);
+  if (!current?.data) return { acquired: false, session: null };
+  if (!current.updateTime) throw new Error('Firestore tidak mengembalikan updateTime untuk sesi bot; penguncian dibatalkan.');
+  if (current.data.isSaving === true) return { acquired: false, session: current.data };
+
+  const session = current.data;
+  const fields = toFirestoreFields({
+    chatId: id,
+    awaitingKasbon: Boolean(session.awaitingKasbon),
+    awaitingAction: cleanStr(session.awaitingAction || '', 32),
+    isSaving: true,
+    etollNumber: cleanStr(session.etollNumber || '', 24),
+    merchant: cleanStr(session.merchant || '', 150),
+    amount: Math.max(0, Number(session.amount) || 0),
+    invoiceNumber: cleanStr(session.invoiceNumber || '', 120),
+    date: cleanStr(session.date || '', 10),
+    fileId: cleanStr(session.fileId || '', 256),
+    messageId: Number(session.messageId) || 0,
+  });
+  try {
+    await fsCommit(env, [{
+      update: {
+        name: getDocResourceName(env, 'botSessions', id),
+        fields,
+      },
+      currentDocument: { updateTime: current.updateTime },
+      updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+    }]);
+    return { acquired: true, session: { ...session, isSaving: true } };
+  } catch (err) {
+    const message = String(err?.message || err);
+    if (/HTTP 409|HTTP 400|FAILED_PRECONDITION|ABORTED/i.test(message)) {
+      return { acquired: false, session: null };
+    }
+    throw err;
+  }
+}
+
+async function releasePendingSessionSaveLock(env, chatId) {
+  const id = String(chatId);
+  const current = await fsGetDocWithMetadata(env, 'botSessions', id);
+  if (!current?.data || current.data.isSaving !== true || !current.updateTime) return false;
+  const session = current.data;
+  const fields = toFirestoreFields({
+    chatId: id,
+    awaitingKasbon: Boolean(session.awaitingKasbon),
+    awaitingAction: cleanStr(session.awaitingAction || '', 32),
+    isSaving: false,
+    etollNumber: cleanStr(session.etollNumber || '', 24),
+    merchant: cleanStr(session.merchant || '', 150),
+    amount: Math.max(0, Number(session.amount) || 0),
+    invoiceNumber: cleanStr(session.invoiceNumber || '', 120),
+    date: cleanStr(session.date || '', 10),
+    fileId: cleanStr(session.fileId || '', 256),
+    messageId: Number(session.messageId) || 0,
+  });
+  try {
+    await fsCommit(env, [{
+      update: {
+        name: getDocResourceName(env, 'botSessions', id),
+        fields,
+      },
+      currentDocument: { updateTime: current.updateTime },
+      updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+    }]);
+    return true;
+  } catch (err) {
+    if (/HTTP 409|HTTP 400|FAILED_PRECONDITION|ABORTED/i.test(String(err?.message || err))) return false;
+    throw err;
+  }
 }
 
 async function savePendingSession(env, chatId, partial) {
@@ -581,6 +759,22 @@ async function editKasbonStatusMessage(botToken, chatId, messageId, text, replyM
 
 async function handleTelegramUpdateSafe(update, env) {
   const botToken = env.TELEGRAM_BOT_TOKEN;
+  // Fail closed: hanya satu akun Telegram yang diizinkan menjalankan bot.
+  // Gunakan from.id (identitas akun), bukan chat.id (lokasi chat/grup).
+  const allowedUserId = String(env.TELEGRAM_ALLOWED_USER_ID || '').trim();
+  const senderId =
+    update.callback_query?.from?.id ??
+    update.message?.from?.id ??
+    update.edited_message?.from?.id;
+  if (!allowedUserId || !/^\d+$/.test(allowedUserId)) {
+    console.error('TELEGRAM_ALLOWED_USER_ID belum dikonfigurasi dengan ID numerik.');
+    return;
+  }
+  if (senderId === undefined || senderId === null || String(senderId) !== allowedUserId) {
+    console.warn('Telegram update ditolak: akun tidak ada dalam daftar pengunggah.');
+    return;
+  }
+
   const chatId =
     update.callback_query?.message?.chat?.id ||
     update.message?.chat?.id ||
@@ -658,6 +852,10 @@ async function handleTelegramUpdate(update, env, botToken, chatId) {
   const fileId = getPhotoFileId(msg);
   if (fileId) {
     const activeSession = await getPendingSession(env, chatId);
+    if (activeSession?.isSaving === true) {
+      await sendTelegramMessage(botToken, chatId, '⏳ Transaksi sebelumnya masih disimpan. Tunggu hingga selesai sebelum mengirim bukti baru.');
+      return;
+    }
     if (activeSession?.awaitingKasbon === true) {
       await handleKasbonPhotoMessage(msg, fileId, env, botToken, geminiApiKeys);
     } else {
@@ -668,6 +866,10 @@ async function handleTelegramUpdate(update, env, botToken, chatId) {
 
   if (textMsg) {
     const session = await getPendingSession(env, chatId);
+    if (session?.isSaving === true) {
+      await sendTelegramMessage(botToken, chatId, '⏳ Transaksi sebelumnya masih disimpan. Tunggu hingga selesai.');
+      return;
+    }
     if (session && session.awaitingAction) {
       await handlePendingEditInput(msg, session, env, botToken);
       return;
@@ -740,7 +942,7 @@ async function handleKasbonPhotoMessage(msg, fileId, env, botToken, geminiApiKey
     const amount = Number(bankData.amount) || 0;
     const date = String(bankData.date || '');
     const ref = String(bankData.referenceId || '').trim();
-    if (bankData.success !== true || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !ref) {
+    if (bankData.success !== true || !Number.isSafeInteger(amount) || amount <= 0 || !isCalendarDate(date) || !ref || ref.length > 160) {
       await editKasbonStatusMessage(
         botToken,
         chatId,
@@ -764,7 +966,11 @@ async function saveDepositTransfer(data, base64Image, env, botToken, chatId, mes
   const monthKey = date.slice(0, 7);
   const amount = Math.max(0, Number(data.amount) || 0);
   const ref = String(data.referenceId || '').trim();
-  const safeRef = ref.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 70);
+  if (!ref || ref.length > 160 || !Number.isSafeInteger(amount) || amount <= 0 || !isCalendarDate(date)) {
+    throw new Error('Data deposit tidak valid: tanggal, nominal bulat, atau referensi bank tidak valid.');
+  }
+  // Hash the complete bank reference to avoid collisions caused by sanitizing/truncating it.
+  const safeRef = await sha256Hex(ref);
   const depositId = toSafeDocId('bank', safeRef);
 
   const existing = await fsGetDoc(env, 'depositHistory', depositId);
@@ -826,7 +1032,14 @@ async function saveDepositTransfer(data, base64Image, env, botToken, chatId, mes
     },
   ]);
 
-  const summary = await recalculateMonthSummary(env, monthKey);
+  let summary = null;
+  let summaryError = '';
+  try {
+    summary = await recalculateMonthSummary(env, monthKey);
+  } catch (err) {
+    console.error('Deposit summary recalc failed:', err);
+    summaryError = formatErrorReason(err);
+  }
 
   let feedback =
     `✅ *DEPOSIT KASBON BERHASIL DICATAT!*\n\n` +
@@ -834,8 +1047,10 @@ async function saveDepositTransfer(data, base64Image, env, botToken, chatId, mes
     `📅 Tanggal: ${date}\n` +
     `🏦 Rekening tujuan: ${data.recipientBank || 'BRI'} ${data.recipientAccount || ''}\n` +
     `🧾 No. Referensi: ${ref}\n\n` +
-    `📊 Total deposit ${monthKey}: *Rp ${summary.depositTotal.toLocaleString('id-ID')}*\n` +
-    `💼 Saldo kasbon akhir: *Rp ${summary.closingBalance.toLocaleString('id-ID')}*\n`;
+    (summary
+      ? `📊 Total deposit ${monthKey}: *Rp ${summary.depositTotal.toLocaleString('id-ID')}*\n` +
+        `💼 Saldo kasbon akhir: *Rp ${summary.closingBalance.toLocaleString('id-ID')}*\n`
+      : `⚠️ Deposit sudah tersimpan, tetapi rekap saldo gagal diperbarui (${summaryError}).\nJangan kirim ulang transfer ini; admin perlu memperbarui rekap.\n`);
 
   feedback += driveUrl
     ? `📁 Bukti Drive: [Buka File di Google Drive](${driveUrl})\n`
@@ -994,6 +1209,11 @@ async function handleCallbackQuery(callbackQuery, env, botToken) {
     return;
   }
 
+  if (session.isSaving === true && data !== 'confirm_save') {
+    await sendTelegramMessage(botToken, chatId, '⏳ *Transaksi sedang disimpan.* Perubahan sesi sementara dikunci.');
+    return;
+  }
+
   if (data === 'confirm_cancel') {
     await deletePendingSession(env, chatId);
     await editTelegramMessage(botToken, chatId, messageId, '❌ *Pencatatan transaksi dibatalkan.*');
@@ -1001,20 +1221,17 @@ async function handleCallbackQuery(callbackQuery, env, botToken) {
   }
 
   if (data === 'confirm_save') {
-    if (session.isSaving === true) {
-      await sendTelegramMessage(botToken, chatId, '⏳ *Transaksi sedang disimpan.* Mohon tunggu sebentar...');
+    const lock = await acquirePendingSessionSaveLock(env, chatId);
+    if (!lock.acquired) {
+      await sendTelegramMessage(botToken, chatId, '⏳ *Transaksi sedang diproses atau sesi berubah.* Mohon tunggu, lalu periksa status transaksi sebelum mencoba lagi.');
       return;
     }
-    session.isSaving = true;
-    await savePendingSession(env, chatId, session);
     try {
-      await processFinalSave(session, env, botToken, chatId, messageId);
+      await processFinalSave(lock.session, env, botToken, chatId, messageId);
     } finally {
-      const stillExists = await getPendingSession(env, chatId).catch(() => null);
-      if (stillExists && stillExists.isSaving) {
-        stillExists.isSaving = false;
-        await savePendingSession(env, chatId, stillExists).catch(() => {});
-      }
+      await releasePendingSessionSaveLock(env, chatId).catch((err) => {
+        console.error('Gagal melepas lock sesi bot:', err);
+      });
     }
     return;
   }
@@ -1094,7 +1311,7 @@ async function handlePendingEditInput(msg, session, env, botToken) {
 // ---------- Master Cards Lookup & Register ----------
 async function findRegisteredCard(env, cardNumber) {
   const cleanNumber = String(cardNumber || '').replace(/\D/g, '');
-  const cards = await fsListCollection(env, 'cards', 200);
+  const cards = await fsListCollection(env, 'cards', 5000);
   const match = cards.find((c) => String(c.number || '').replace(/\D/g, '') === cleanNumber);
   return { registered: Boolean(match), card: match || null, cards };
 }
@@ -1152,7 +1369,7 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
   }
 
   const date = String(session.date || '').trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!isCalendarDate(date)) {
     await editTelegramMessage(botToken, chatId, messageId, '❌ Format tanggal tidak valid (wajib YYYY-MM-DD).');
     return;
   }
@@ -1160,6 +1377,10 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
   const monthKey = date.slice(0, 7);
   const merchant = cleanStr(session.merchant || 'Top Up e-Toll', 150);
   const amount = Math.max(0, Number(session.amount) || 0);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    await editTelegramMessage(botToken, chatId, messageId, '❌ Nominal transaksi harus berupa angka bulat lebih dari 0.');
+    return;
+  }
   const invoiceNumber = cleanStr(session.invoiceNumber || `INV-${Date.now()}`, 120);
   const invoiceClean = invoiceNumber.toLowerCase();
 
@@ -1183,7 +1404,7 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
   }
 
   const invoiceHash = await sha256Hex(invoiceClean);
-  const indexId = toSafeDocId('inv', `${monthKey}_${invoiceHash.slice(0, 24)}`);
+  const indexId = toSafeDocId('inv', `${monthKey}_${invoiceHash}`);
   const existingIdx = await fsGetDoc(env, 'invoiceIndex', indexId);
   if (existingIdx) {
     await editTelegramMessage(
@@ -1224,7 +1445,8 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
   const bank = cleanStr(matchedCard?.bank || bankInfo.bank, 40);
   const formattedEtoll = formatCardNumber(rawEtoll);
   const maskedCard = maskCardNumber(rawEtoll);
-  const txId = toSafeDocId('tx', `${monthKey}_${invoiceClean.slice(0, 48)}_${rawEtoll.slice(-4)}`);
+  // Use the full invoice hash so different long invoice numbers cannot collide after truncation.
+  const txId = toSafeDocId('tx', `${monthKey}_${invoiceHash}_${rawEtoll.slice(-4)}`);
 
   try {
     await fsCommit(env, [
@@ -1307,7 +1529,7 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
     }
   } catch (err) {
     console.error('Summary recalc failed:', err);
-    summary = { spendingTotal: amount, transactionCount: 1, closingBalance: 0 };
+    summary = null;
   }
 
   let successText =
@@ -1324,26 +1546,61 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
     successText += `⚠️ *Google Drive Gagal:* (${driveErrorMsg})\n`;
   }
 
-  successText +=
-    `\n━━━━━━━━━━━━━━━━━━━━\n` +
-    `📊 *REKAP BULAN ${monthKey}:*\n` +
-    `💳 *Kartu (${rawEtoll.slice(-4)}):* *Rp ${cardTotal.toLocaleString('id-ID')}* (${cardCount}x)\n` +
-    `🌐 *Total Bulan Ini:* *Rp ${summary.spendingTotal.toLocaleString('id-ID')}* (${summary.transactionCount}x)\n` +
-    `━━━━━━━━━━━━━━━━━━━━\n\n` +
-    `Tersinkron ke Dashboard Admin & Mode Tamu (data tersamar)!`;
+  if (summary) {
+    successText +=
+      `\n━━━━━━━━━━━━━━━━━━━━\n` +
+      `📊 *REKAP BULAN ${monthKey}:*\n` +
+      `💳 *Kartu (${rawEtoll.slice(-4)}):* *Rp ${cardTotal.toLocaleString('id-ID')}* (${cardCount}x)\n` +
+      `🌐 *Total Bulan Ini:* *Rp ${summary.spendingTotal.toLocaleString('id-ID')}* (${summary.transactionCount}x)\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `Tersinkron ke Dashboard Admin & Mode Tamu (data tersamar)!`;
+  } else {
+    successText +=
+      `\n⚠️ Transaksi sudah tersimpan di database, tetapi rekap bulanan gagal diperbarui.\n` +
+      `Jangan kirim ulang struk ini. Admin perlu menjalankan pembaruan rekap.`;
+  }
 
   await logBotEvent(env, 'tx_saved', `Transaksi Rp ${amount.toLocaleString('id-ID')} · ${bank} (${monthKey})`, 'received').catch(() => {});
   await deletePendingSession(env, chatId);
   await editTelegramMessage(botToken, chatId, messageId, successText);
 }
 
+// Rebuild saldo berantai untuk bulan target dan semua bulan rekap sesudahnya.
 async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
+  const requestedMonth = String(monthKey || '');
+  if (!/^\d{4}-\d{2}$/.test(requestedMonth)) {
+    throw new Error('Bulan rekap tidak valid.');
+  }
+
+  const [existingSummaries, cards] = await Promise.all([
+    fsListCollection(env, 'monthlySummaries', 5000),
+    preloadedCards ? Promise.resolve(preloadedCards) : fsListCollection(env, 'cards', 5000),
+  ]);
+  const currentMonth = getJakartaCurrentDate().slice(0, 7);
+  const months = new Set([requestedMonth, currentMonth]);
+  existingSummaries.forEach((summary) => {
+    const key = String(summary.monthKey || '');
+    if (/^\d{4}-\d{2}$/.test(key) && key >= requestedMonth && key <= currentMonth) {
+      months.add(key);
+    }
+  });
+
+  const orderedMonths = [...months].filter((key) => key >= requestedMonth && key <= currentMonth).sort();
+  let result = null;
+  for (const key of orderedMonths) {
+    result = await recalculateSingleMonthSummary(env, key, cards);
+  }
+  if (!result) throw new Error('Tidak ada bulan yang dapat dihitung ulang.');
+  return result;
+}
+
+async function recalculateSingleMonthSummary(env, monthKey, preloadedCards = null) {
   const prevMonthKey = getPreviousMonthKey(monthKey);
   const [prevSummary, txs, deposits, cards] = await Promise.all([
     fsGetDoc(env, 'monthlySummaries', prevMonthKey),
-    fsQueryByMonth(env, 'transactions', monthKey, 500),
-    fsQueryByMonth(env, 'depositHistory', monthKey, 200),
-    preloadedCards ? Promise.resolve(preloadedCards) : fsListCollection(env, 'cards', 200),
+    fsQueryByMonth(env, 'transactions', monthKey, 5000),
+    fsQueryByMonth(env, 'depositHistory', monthKey, 5000),
+    preloadedCards ? Promise.resolve(preloadedCards) : fsListCollection(env, 'cards', 5000),
   ]);
 
   const cardMap = new Map();
@@ -1418,6 +1675,7 @@ async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
         name: getDocResourceName(env, 'monthlySummaries', monthKey),
         fields: toFirestoreFields(summary),
       },
+      // No existence precondition: Firestore upserts the summary document.
       updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
     },
   ]);
