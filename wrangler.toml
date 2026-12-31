@@ -2,3 +2,4 @@ name = "etoll-2027"
 main = "public/rekaptoll-firestore-worker.js"
 compatibility_date = "2026-12-17"
 workers_dev = true
+keep_vars = true
