@@ -1574,7 +1574,7 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
 // Rebuild saldo berantai untuk bulan target dan semua bulan rekap sesudahnya.
 async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
   const requestedMonth = String(monthKey || '');
-  if (!/^\\d{4}-\\d{2}$/.test(requestedMonth)) {
+  if (!/^\d{4}-\d{2}$/.test(requestedMonth)) {
     throw new Error('Bulan rekap tidak valid.');
   }
 
@@ -1603,7 +1603,7 @@ async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
   const months = new Set([requestedMonth, currentMonth]);
   existingSummaries.forEach((summary) => {
     const key = String(summary?.monthKey || '');
-    if (/^\\d{4}-\\d{2}$/.test(key) && key >= requestedMonth && key <= currentMonth) {
+    if (/^\d{4}-\d{2}$/.test(key) && key >= requestedMonth && key <= currentMonth) {
       months.add(key);
     }
   });
