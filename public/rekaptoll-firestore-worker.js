@@ -309,6 +309,12 @@ function getPreviousMonthKey(monthKey) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+function getNextMonthKey(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
 async function sha256Hex(value) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(value)));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -318,9 +324,9 @@ async function sha256Hex(value) {
 let firebaseTokenCache = { token: null, expiresAt: 0 };
 
 function getFirebaseConfig(env) {
-  const projectId = String(env.FIREBASE_PROJECT_ID || 'intense-sign-hm2sj').trim();
+  const projectId = String(env.FIREBASE_PROJECT_ID || 'etoll-2027-production').trim();
   const databaseId = String(
-    env.FIRESTORE_DATABASE_ID || 'ai-studio-a8786249-98d6-4637-9e8e-8007a90b522a'
+    env.FIRESTORE_DATABASE_ID || '(default)'
   ).trim();
   if (!projectId || !databaseId) {
     throw new Error('FIREBASE_PROJECT_ID dan FIRESTORE_DATABASE_ID wajib diisi.');
@@ -1528,7 +1534,7 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
       cardCount = driverEntry.count;
     }
   } catch (err) {
-    console.error('Summary recalc failed:', err);
+    console.error('Summary recalc failed:', { message: String(err?.message || err), stack: String(err?.stack || '').slice(0, 2400), monthKey, projectId: env.FIREBASE_PROJECT_ID || 'etoll-2027-production', databaseId: env.FIRESTORE_DATABASE_ID || '(default)' });
     summary = null;
   }
 
@@ -1567,19 +1573,37 @@ async function processFinalSave(session, env, botToken, chatId, messageId) {
 
 // Rebuild saldo berantai untuk bulan target dan semua bulan rekap sesudahnya.
 async function recalculateMonthSummary(env, monthKey, preloadedCards = null) {
-  const requestedMonth = String(monthKey || '');
-  if (!/^\d{4}-\d{2}$/.test(requestedMonth)) {
-    throw new Error('Bulan rekap tidak valid.');
+  const requestedMonth = String(monthKey ?? '').trim();
+  // Normalize accidental whitespace and reject impossible month values.
+  if (!/^(?:19|20|21)\\d{2}-(?:0[1-9]|1[0-2])$/.test(requestedMonth)) {
+    throw new Error(`Bulan rekap tidak valid: ${JSON.stringify(requestedMonth)}.`);
+  }
+
+  const currentMonth = getJakartaCurrentDate().slice(0, 7);
+  if (requestedMonth > currentMonth) {
+    throw new Error('Bulan rekap tidak boleh melewati bulan berjalan.');
+  }
+
+  // Read known month document IDs directly. The REST collection-list endpoint
+  // does not reliably map pageSize to Rules request.query.limit, so avoid LIST
+  // here and use document GETs permitted by monthlySummaries/{monthKey}.
+  const monthKeys = [];
+  let cursor = requestedMonth;
+  while (cursor <= currentMonth && monthKeys.length < 36) {
+    monthKeys.push(cursor);
+    cursor = getNextMonthKey(cursor);
+  }
+  if (cursor <= currentMonth) {
+    throw new Error('Rentang pembaruan rekap melebihi 36 bulan. Jalankan pembaruan per rentang yang lebih kecil.');
   }
 
   const [existingSummaries, cards] = await Promise.all([
-    fsListCollection(env, 'monthlySummaries', 5000),
+    Promise.all(monthKeys.map((key) => fsGetDoc(env, 'monthlySummaries', key))),
     preloadedCards ? Promise.resolve(preloadedCards) : fsListCollection(env, 'cards', 5000),
   ]);
-  const currentMonth = getJakartaCurrentDate().slice(0, 7);
   const months = new Set([requestedMonth, currentMonth]);
   existingSummaries.forEach((summary) => {
-    const key = String(summary.monthKey || '');
+    const key = String(summary?.monthKey || '');
     if (/^\d{4}-\d{2}$/.test(key) && key >= requestedMonth && key <= currentMonth) {
       months.add(key);
     }
