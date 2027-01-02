@@ -36,7 +36,8 @@ const WORKER_ENV_ROWS = [
     kind: 'Secret',
     value: 'JSON Service Account milik project Firebase',
   },
-  { name: 'GDRIVE_WEBHOOK_URL', kind: 'Variable (Opsional)', value: 'URL Apps Script upload struk' },
+  { name: 'GDRIVE_WEBHOOK_URL', kind: 'Variable (Opsional)', value: 'URL Apps Script upload struk (/exec)' },
+  { name: 'GDRIVE_WEBHOOK_SECRET', kind: 'Secret (wajib jika Drive aktif)', value: 'Sama dengan Script Property WEBHOOK_SECRET' },
   { name: 'GDRIVE_ROOT_FOLDER_ID', kind: 'Variable (Opsional)', value: 'ID folder induk Drive' },
 ];
 
