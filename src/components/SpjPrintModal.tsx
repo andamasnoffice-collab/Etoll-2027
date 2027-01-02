@@ -135,6 +135,26 @@ export function SpjPrintModal({
 
   const totalPages = 3 + invoicePages.length;
 
+  // Tunggu seluruh gambar struk selesai dimuat sebelum membuka dialog cetak.
+  // Ini mencegah lampiran kosong ketika pengguna langsung menekan Cetak/PDF.
+  const handlePrint = async () => {
+    const images = Array.from(
+      document.querySelectorAll<HTMLImageElement>('.print-container img.receipt-hd-img')
+    );
+    await Promise.all(
+      images.map((img) => {
+        if (img.complete) return Promise.resolve();
+        return new Promise<void>((resolve) => {
+          const finish = () => resolve();
+          img.addEventListener('load', finish, { once: true });
+          img.addEventListener('error', finish, { once: true });
+          window.setTimeout(finish, 15000);
+        });
+      })
+    );
+    window.print();
+  };
+
   return (
     <div className="fixed inset-0 z-[70] bg-slate-950/90 flex items-center justify-center p-2 sm:p-4 overflow-y-auto print-modal-overlay">
       <div className="w-full max-w-5xl rounded-xl border border-slate-700 bg-slate-900 text-slate-100 my-4 print-container overflow-hidden shadow-2xl">
@@ -210,7 +230,7 @@ export function SpjPrintModal({
 
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={handlePrint}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold"
             >
               <Printer className="w-3.5 h-3.5" />
