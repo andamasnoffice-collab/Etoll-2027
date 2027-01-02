@@ -164,11 +164,6 @@ export function TelegramView({ onNotify }: TelegramViewProps) {
           )}
         </div>
 
-        {/* Starter Tier Note */}
-        <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 rounded-lg px-4 py-3 leading-relaxed">
-          Catatan Firebase: Apabila project <span className="font-mono">{firebaseConfig.projectId}</span> masih menggunakan paket Starter Tier bawaan AI Studio, pembuatan kunci <span className="font-mono">FIREBASE_SERVICE_ACCOUNT_JSON</span> untuk Cloudflare Worker eksternal memerlukan upgrade project ke Google Cloud berbayar (pay-as-you-go) agar akses IAM dapat dikelola.
-        </p>
-
         {/* Cloudflare Env Vars Table */}
         <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
           <table className="w-full text-left text-xs">
