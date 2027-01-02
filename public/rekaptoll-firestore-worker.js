@@ -1729,6 +1729,10 @@ async function logBotEvent(env, eventType, summary, status) {
 async function uploadInvoiceToGDriveWebhook(env, { base64, fileName, folderName, mimeType }) {
   const webhookUrl = env.GDRIVE_WEBHOOK_URL;
   if (!webhookUrl) return null;
+  const webhookSecret = String(env.GDRIVE_WEBHOOK_SECRET || '').trim();
+  if (!webhookSecret) {
+    throw new Error('GDRIVE_WEBHOOK_SECRET belum diatur di Cloudflare Worker.');
+  }
   const rawFolderId = env.GDRIVE_ROOT_FOLDER_ID ? String(env.GDRIVE_ROOT_FOLDER_ID).split('?')[0].trim() : '';
   const response = await fetchWithTimeout(
     webhookUrl,
@@ -1742,7 +1746,7 @@ async function uploadInvoiceToGDriveWebhook(env, { base64, fileName, folderName,
         folderName,
         mimeType: mimeType || 'image/jpeg',
         rootFolderId: rawFolderId,
-        webhookSecret: String(env.GDRIVE_WEBHOOK_SECRET || '').trim(),
+        webhookSecret,
       }),
       redirect: 'follow',
     },
