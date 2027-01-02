@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import type { ActiveTab } from '../types/rekaptoll';
 import { getMonthLabelIndo } from '../utils/formatters';
+import { AppUpdateNotice } from './AppUpdateNotice';
 
 interface NavItem {
   id: ActiveTab;
@@ -259,6 +260,8 @@ export function AppShell({
             </button>
           </div>
         </header>
+
+        <AppUpdateNotice />
 
         {/* Workspace Toolbar (Period & Refresh) */}
         <div className="px-4 sm:px-6 pt-5 pb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 max-w-[1320px] w-full mx-auto no-print">
