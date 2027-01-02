@@ -1,5 +1,6 @@
 import React from 'react';
 import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import { Download, RefreshCw } from 'lucide-react';
 
