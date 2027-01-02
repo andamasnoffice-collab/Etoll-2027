@@ -23,8 +23,5 @@ if (!gradle.includes('signingConfigs {')) {
 
     buildTypes {`);
 }
-gradle = gradle.replace(/release\s*\{([^}]*)\}/s, (block) => {
-  if (block.includes('signingConfig')) return block;
-  return block.replace('release {', 'release {\n            signingConfig signingConfigs.release');
-});
+gradle = gradle.replace(/(buildTypes\s*\{\s*release\s*\{)/, '$1\n            signingConfig signingConfigs.release');
 fs.writeFileSync(gradlePath, gradle);
