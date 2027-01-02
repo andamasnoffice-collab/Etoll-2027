@@ -10,6 +10,7 @@ if (!manifest.includes('BalanceWidgetProvider')) {
         <receiver
             android:name="id.uns.rekaptoll.BalanceWidgetProvider"
             android:exported="true"
+            android:enabled="true"
             android:label="RekapToll UNS">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -143,10 +144,10 @@ const res = path.join(app,'res/xml');
 fs.mkdirSync(res,{recursive:true});
 fs.writeFileSync(path.join(res,'rekaptoll_widget_info.xml'), `<?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="250dp"
-    android:minHeight="110dp"
-    android:targetCellWidth="4"
-    android:targetCellHeight="2"
+    android:minWidth="180dp"
+    android:minHeight="90dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="1"
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/rekaptoll_widget"
     android:resizeMode="horizontal|vertical"
