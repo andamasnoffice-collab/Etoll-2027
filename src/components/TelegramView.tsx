@@ -8,15 +8,9 @@ import {
   registerBotWorkerAdmin,
   unregisterBotWorkerAdmin,
 } from '../services/firestoreService';
-import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
-  type MonthlySummary,
-} from '../types/rekaptoll';
-import { formatRupiah, getMonthLabelIndo } from '../utils/formatters';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from '../types/rekaptoll';
 
 interface TelegramViewProps {
-  selectedMonth: string;
-  summary: MonthlySummary | null;
   onNotify: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -37,53 +31,18 @@ const WORKER_ENV_ROWS = [
   { name: 'GDRIVE_ROOT_FOLDER_ID', kind: 'Variable (Opsional)', value: 'ID folder induk Drive' },
 ];
 
-export function TelegramView({ selectedMonth, summary, onNotify }: TelegramViewProps) {
+export function TelegramView({ onNotify }: TelegramViewProps) {
   const { user } = useAuth();
   const isOwner = Boolean(user?.emailVerified && user?.email === BOOTSTRAPPED_ADMIN_EMAIL);
 
   const [workerRegistered, setWorkerRegistered] = React.useState<boolean | null>(null);
   const [workerBusy, setWorkerBusy] = React.useState(false);
-  const [loading, setLoading] = React.useState(true);
-  const [sending, setSending] = React.useState(false);
-  const [message, setMessage] = React.useState('');
 
   React.useEffect(() => {
-    const label = getMonthLabelIndo(selectedMonth);
-    const spent = formatRupiah(summary?.spendingTotal ?? 0);
-    const bal = formatRupiah(summary?.closingBalance ?? 0);
-    setMessage(
-      `RekapToll UNS — Periode ${label}\nRealisasi: ${spent}\nTransaksi: ${
-        summary?.transactionCount ?? 0
-      }\nSaldo Kasbon: ${bal}`
-    );
-  }, [selectedMonth, summary]);
-
-  const loadStatus = React.useCallback(async () => {
-    setLoading(true);
-    try {
-      const [statusRes, eventsRes, registered] = await Promise.all([
-        fetch('/api/telegram/status').catch(() => null),
-        fetch('/api/telegram/events').catch(() => null),
-        checkBotWorkerRegistered(),
-      ]);
-      if (statusRes?.ok && statusRes.headers.get('content-type')?.includes('application/json')) {
-        setStatus((await statusRes.json()) as TelegramStatus);
-      }
-      if (eventsRes?.ok && eventsRes.headers.get('content-type')?.includes('application/json')) {
-        const json = (await eventsRes.json()) as { events?: ServerTelegramEvent[] };
-        setEvents(json.events || []);
-      }
-      setWorkerRegistered(registered);
-    } catch {
-      onNotify('Tidak dapat memuat status integrasi Telegram.', 'error');
-    } finally {
-      setLoading(false);
-    }
+    checkBotWorkerRegistered()
+      .then(setWorkerRegistered)
+      .catch(() => onNotify('Tidak dapat memeriksa otorisasi Cloudflare Worker.', 'error'));
   }, [onNotify]);
-
-  React.useEffect(() => {
-    loadStatus();
-  }, [loadStatus]);
 
   const handleToggleWorker = async () => {
     if (!isOwner || workerBusy) return;
