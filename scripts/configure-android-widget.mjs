@@ -33,7 +33,6 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Build;
 import android.widget.RemoteViews;
 import org.json.JSONObject;
 import java.net.HttpURLConnection;
@@ -61,6 +60,13 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
   }
 
   @Override public void onEnabled(Context context) { schedule(context); refreshAll(context); }
+
+  @Override public void onDisabled(Context context) {
+    Intent i = new Intent(context, BalanceWidgetProvider.class).setAction("id.uns.rekaptoll.REFRESH");
+    PendingIntent pi = PendingIntent.getBroadcast(context, 71, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+    if (am != null) am.cancel(pi);
+  }
 
   private static void schedule(Context context) {
     Intent i = new Intent(context, BalanceWidgetProvider.class).setAction("id.uns.rekaptoll.REFRESH");
@@ -146,8 +152,6 @@ fs.writeFileSync(path.join(res,'rekaptoll_widget_info.xml'), `<?xml version="1.0
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="180dp"
     android:minHeight="90dp"
-    android:targetCellWidth="2"
-    android:targetCellHeight="1"
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/rekaptoll_widget"
     android:resizeMode="horizontal|vertical"
@@ -172,7 +176,7 @@ fs.writeFileSync(path.join(layout,'rekaptoll_widget.xml'), `<?xml version="1.0" 
             <TextView android:id="@+id/widget_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sisa kasbon" android:textColor="#A7B4C8" android:textSize="11sp"/>
             <TextView android:id="@+id/balance_value" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Rp —" android:textColor="#6EE7B7" android:textStyle="bold" android:textSize="17sp"/>
         </LinearLayout>
-        <View android:layout_width="1dp" android:layout_height="42dp" android:background="#344155"/>
+        <TextView android:layout_width="1dp" android:layout_height="42dp" android:background="#344155" android:text=""/>
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:paddingStart="10dp">
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Pengisian bulan ini" android:textColor="#A7B4C8" android:textSize="11sp"/>
             <TextView android:id="@+id/deposit_value" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Rp —" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="17sp"/>
