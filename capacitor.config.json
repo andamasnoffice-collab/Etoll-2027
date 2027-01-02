@@ -1,0 +1,8 @@
+{
+  "appId": "id.uns.rekaptoll",
+  "appName": "RekapToll UNS",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}
