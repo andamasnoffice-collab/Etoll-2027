@@ -12,6 +12,12 @@ function section(source, start, end) {
   return source.slice(from, to);
 }
 
+// Google Drive upload must not send a request without its shared secret.
+const driveUpload = section(worker, 'async function uploadInvoiceToGDriveWebhook', '// ---------- Gemini OCR ----------');
+assert.match(driveUpload, /const webhookSecret = String\(env\.GDRIVE_WEBHOOK_SECRET \|\| ''\)\.trim\(\)/);
+assert.match(driveUpload, /if \(!webhookSecret\)/);
+assert.match(driveUpload, /webhookSecret,/);
+
 // Webhook must fail closed unless the secret is configured and matches.
 assert.match(worker, /if\s*\(!webhookSecret\)[\s\S]{0,180}status:\s*503/);
 assert.match(worker, /timingSafeEqual\(headerSecret, webhookSecret\)/);
