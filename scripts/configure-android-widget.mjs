@@ -86,7 +86,7 @@ public class BalanceWidgetProvider extends AppWidgetProvider {
           int code = connection.getResponseCode();
           if (code != 200) throw new Exception("HTTP " + code);
           java.io.InputStream in = connection.getInputStream();
-          java.util.Scanner scanner = new java.util.Scanner(in).useDelimiter("\\A");
+          java.util.Scanner scanner = new java.util.Scanner(in).useDelimiter("\\\\A");
           String body = scanner.hasNext() ? scanner.next() : "{}";
           JSONObject fields = new JSONObject(body).optJSONObject("fields");
           if (fields == null) throw new Exception("Ringkasan belum tersedia");
