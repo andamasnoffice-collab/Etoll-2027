@@ -844,7 +844,7 @@ async function handleTelegramUpdate(update, env, botToken, chatId) {
     await sendTelegramMessage(
       botToken,
       chatId,
-      `💰 *MODE DEPOSIT KASBON AKTIF*\n\nKirim foto bukti transfer ke rekening BRI tujuan ${targetAcc}.\n\nKetik /batal untuk keluar dari mode Kasbon.`
+      `💰 *MODE DEPOSIT KASBON AKTIF*\n\nKirim bukti transfer sebagai *File/Dokumen* (bukan Photo) agar kualitas asli tetap terjaga saat dicetak.\n\nKetik /batal untuk keluar dari mode Kasbon.`
     );
     return;
   }
@@ -880,7 +880,7 @@ async function handleTelegramUpdate(update, env, botToken, chatId) {
       await handlePendingEditInput(msg, session, env, botToken);
       return;
     }
-    await sendTelegramMessage(botToken, chatId, '📷 Silakan kirimkan foto struk/invoice pembelian e-Toll untuk dipindai.');
+    await sendTelegramMessage(botToken, chatId, '📷 Kirim struk/invoice sebagai *File atau Dokumen* (bukan Photo) agar kualitas asli dipertahankan untuk cetak SPJ.');
   }
 }
 
