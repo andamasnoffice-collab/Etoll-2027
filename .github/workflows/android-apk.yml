@@ -9,7 +9,7 @@ on:
       - "public/**"
       - "index.html"
       - "package.json"
-      - "capacitor.config.ts"
+      - "capacitor.config.json"
       - "scripts/configure-android-widget.mjs"
       - ".github/workflows/android-apk.yml"
 
@@ -25,7 +25,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
