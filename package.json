@@ -27,7 +27,8 @@
     "xlsx": "^0.18.5",
     "zod": "^4.6.7",
     "@capacitor/core": "^7.4.3",
-    "@capacitor/android": "^7.4.3"
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/app": "^7.1.0"
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
