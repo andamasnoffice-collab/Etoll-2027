@@ -77,6 +77,12 @@ export function AppShell({
   const { theme, toggleTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
 
+  React.useEffect(() => {
+    const handleNativeBack = () => { if (mobileMenuOpen) setMobileMenuOpen(false); };
+    window.addEventListener('rekaptoll:back', handleNativeBack);
+    return () => window.removeEventListener('rekaptoll:back', handleNativeBack);
+  }, [mobileMenuOpen]);
+
   const visibleNav = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
   const handleNavClick = (id: ActiveTab) => {
@@ -211,8 +217,8 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Top Bar Contract: Breadcrumb/Title + Primary Actions */}
-        <header className="sticky top-0 z-20 h-16 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 no-print">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 min-h-16 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 no-print">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -221,7 +227,7 @@ export function AppShell({
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-2 text-sm min-w-0">
+            <div className="flex items-center gap-2 text-sm min-w-0 flex-1">
               <span className="hidden sm:inline text-slate-400 dark:text-slate-500 whitespace-nowrap">
                 Kantor Pusat UNS
               </span>
@@ -234,7 +240,7 @@ export function AppShell({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
@@ -247,9 +253,9 @@ export function AppShell({
             <button
               type="button"
               onClick={user ? onLogoutClick : onLoginClick}
-              className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white transition-colors whitespace-nowrap shrink-0"
+              className="px-2.5 sm:px-3.5 py-2 rounded-lg text-[11px] sm:text-xs font-semibold bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white transition-colors whitespace-nowrap shrink-0"
             >
-              {user ? (isAdmin ? 'Admin Aktif' : 'Keluar') : 'Masuk Admin'}
+              {user ? (isAdmin ? 'Admin Aktif' : 'Keluar') : 'Masuk'}
             </button>
           </div>
         </header>
