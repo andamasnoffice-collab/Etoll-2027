@@ -26,7 +26,8 @@
     "vite": "^8.3.0",
     "xlsx": "^0.18.5",
     "zod": "^4.6.7",
-    "@capacitor/core": "^7.4.3"
+    "@capacitor/core": "^7.4.3",
+    "@capacitor/android": "^7.4.3"
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
