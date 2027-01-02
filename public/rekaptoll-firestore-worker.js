@@ -1725,36 +1725,64 @@ async function logBotEvent(env, eventType, summary, status) {
 
 // ---------- Google Drive Apps Script Uploader ----------
 async function uploadInvoiceToGDriveWebhook(env, { base64, fileName, folderName, mimeType }) {
-  const webhookUrl = env.GDRIVE_WEBHOOK_URL;
-  if (!webhookUrl) return null;
-  const rawFolderId = env.GDRIVE_ROOT_FOLDER_ID ? String(env.GDRIVE_ROOT_FOLDER_ID).split('?')[0].trim() : '';
+  const webhookUrl = String(env.GDRIVE_WEBHOOK_URL || "").trim();
+  const webhookSecret = String(env.GDRIVE_WEBHOOK_SECRET || "").trim();
+
+  if (!webhookUrl) throw new Error("GDRIVE_WEBHOOK_URL belum dikonfigurasi.");
+  if (!webhookSecret) throw new Error("GDRIVE_WEBHOOK_SECRET belum dikonfigurasi.");
+  if (!base64) throw new Error("Data foto struk kosong.");
+
+  const rawFolderId = env.GDRIVE_ROOT_FOLDER_ID
+    ? String(env.GDRIVE_ROOT_FOLDER_ID).split("?")[0].trim()
+    : "";
+
   const response = await fetchWithTimeout(
     webhookUrl,
     {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        webhookSecret,
         base64Data: base64,
         base64,
         fileName,
         folderName,
-        mimeType: mimeType || 'image/jpeg',
-        rootFolderId: rawFolderId,
+        mimeType: mimeType || "image/jpeg",
+        rootFolderId: rawFolderId
       }),
-      redirect: 'follow',
+      redirect: "follow"
     },
     FETCH_TIMEOUTS.gdrive
   );
+
   const responseText = await response.text();
-  if (!response.ok) throw new Error(`Webhook Drive HTTP ${response.status}: ${responseText.slice(0, 180)}`);
-  const result = JSON.parse(responseText);
-  if (result?.success === false || result?.ok === false || result?.status === 'error') {
-    throw new Error(result?.message || result?.error || 'Apps Script melaporkan upload gagal.');
+  let result;
+
+  try {
+    result = JSON.parse(responseText);
+  } catch {
+    throw new Error(
+      `Respons Apps Script bukan JSON valid. HTTP ${response.status}: ${responseText.slice(0, 250)}`
+    );
   }
+
+  if (!response.ok) {
+    throw new Error(
+      `Webhook Drive HTTP ${response.status}: ${responseText.slice(0, 250)}`
+    );
+  }
+
+  if (result?.success !== true || !result?.fileUrl) {
+    throw new Error(
+      result?.error ||
+      result?.message ||
+      "Apps Script tidak mengonfirmasi upload berhasil."
+    );
+  }
+
   return result;
 }
 
-// ---------- Gemini OCR ----------
 function buildPayloadForModel(basePayload, model) {
   if (model === 'gemini-3.8-flash') {
     return {
