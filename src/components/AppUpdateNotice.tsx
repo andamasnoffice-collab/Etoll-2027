@@ -42,11 +42,13 @@ export function AppUpdateNotice() {
     }
   }, []);
 
-  React.useEffect(() => { void check(); }, [check]);
+  React.useEffect(() => { if (isNative) void check(); }, [check, isNative]);
 
   const latest = release?.tag_name || '';
   const apk = release?.assets?.find(a => a.name.toLowerCase().endsWith('.apk'));
   const updateAvailable = !!latest && compareVersions(installed, latest) < 0;
+
+  if (!isNative) return null;
 
   return (
     <div className="mx-4 sm:mx-6 mt-3 rounded-xl border border-slate-700 bg-slate-900/80 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 no-print">
