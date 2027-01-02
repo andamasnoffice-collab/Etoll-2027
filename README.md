@@ -34,6 +34,8 @@ Variabel lingkungan yang perlu diatur di Cloudflare Worker:
 - `GEMINI_API_KEY` (Secret)
 - `FIREBASE_SERVICE_ACCOUNT_JSON` (Secret)
 - `FIREBASE_WEB_API_KEY`, `FIREBASE_PROJECT_ID`, `FIRESTORE_DATABASE_ID`
-- Opsional: `GDRIVE_WEBHOOK_URL`, `GDRIVE_ROOT_FOLDER_ID`, `DEPOSIT_TARGET_ACCOUNT`
+- `GDRIVE_WEBHOOK_URL` (Variable; URL Web App Apps Script yang berakhiran `/exec`, opsional jika upload Drive tidak digunakan)
+- `GDRIVE_WEBHOOK_SECRET` (Secret; wajib jika upload Drive aktif, nilainya harus sama dengan Script Property `WEBHOOK_SECRET` di Apps Script)
+- Opsional: `GDRIVE_ROOT_FOLDER_ID`, `DEPOSIT_TARGET_ACCOUNT`
 
 Catatan: Saat di-hosting di GitHub Pages (static), endpoint lokal Express (`/api/telegram/*` di `server.ts`) tidak ikut berjalan — seluruh pencatatan Bot Telegram ditangani langsung oleh Cloudflare Worker ke Cloud Firestore.
