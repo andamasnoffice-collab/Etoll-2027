@@ -10,10 +10,14 @@
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    min-height: 100%;
   }
 
   body {
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    min-height: 100dvh;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   .tabular-nums {
