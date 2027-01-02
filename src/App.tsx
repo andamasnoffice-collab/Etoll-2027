@@ -71,6 +71,15 @@ function RekapTollWorkspace() {
     []
   );
 
+  React.useEffect(() => {
+    const handleNativeBack = () => {
+      if (showNfc) { setShowNfc(false); return; }
+      if (activeTab !== 'dashboard') setActiveTab('dashboard');
+    };
+    window.addEventListener('rekaptoll:back', handleNativeBack);
+    return () => window.removeEventListener('rekaptoll:back', handleNativeBack);
+  }, [activeTab, showNfc]);
+
   // Force guest out of admin-only tabs when logging out
   React.useEffect(() => {
     if (!isAdmin && ['monthly_recap', 'master_data', 'telegram', 'backup_restore'].includes(activeTab)) {
