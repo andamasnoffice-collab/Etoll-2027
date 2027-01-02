@@ -28,7 +28,8 @@
     "zod": "^4.6.7",
     "@capacitor/core": "^7.4.3",
     "@capacitor/android": "^7.4.3",
-    "@capacitor/app": "^7.1.0"
+    "@capacitor/app": "^7.1.0",
+    "@capacitor/browser": "^7.0.2"
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
